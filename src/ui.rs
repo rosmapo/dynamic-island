@@ -117,6 +117,8 @@ enum CapPhase {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
     Item(usize),
+    /// mesiac v ročnom pohľade kalendára (0–11)
+    CalMonth(usize),
     Notif(usize),
     Disk(usize),
     DiskAll,
@@ -244,6 +246,13 @@ const CAL_HEAD: f32 = 40.0;
 const CAL_NAMES: f32 = 26.0;
 const CAL_ROW: f32 = 32.0;
 const CAL_BOTTOM: f32 = 14.0;
+// ročný pohľad kalendára: 4 × 3 mesiace, písmo aj bunky ako pri jednom mesiaci
+const YEAR_COLS: usize = 4;
+const YEAR_ROWS: usize = 3;
+const YEAR_GAP_X: f32 = 16.0;
+const YEAR_GAP_Y: f32 = 6.0;
+/// výška nadpisu mesiaca v ročnom pohľade
+const YEAR_MHEAD: f32 = 30.0;
 // panel s diskami
 const DISK_W: f32 = 340.0;
 const DISK_HEAD: f32 = 40.0;
@@ -329,6 +338,8 @@ pub struct Ui {
     hotspot: bool,
 
     cal_year: i32,
+    /// kalendár zobrazuje celý rok (ľavé / pravé tlačidlo myši), nie jeden mesiac
+    cal_year_view: bool,
     cal_month: i32, // 0..11
     cal_cells: Vec<Cell>,
     cal_weeks: Vec<String>,
@@ -679,6 +690,7 @@ impl Ui {
             hot_in: false,
             hotspot: false,
             cal_year: tm.tm_year + 1900,
+            cal_year_view: false,
             cal_month: tm.tm_mon,
             cal_cells: Vec::new(),
             cal_weeks: Vec::new(),
@@ -1576,6 +1588,12 @@ impl Ui {
                 // tlačidlá, hlavička zoznamu, riadky, pätka (počet / hláška)
                 let h = 2.0 * TRASH_PAD + (f + 14.0) + TRASH_GAP + row_h + self.trash_rows() as f32 * row_h + TRASH_GAP + (f * 0.85 + 8.0);
                 (self.cfg.trash.width * self.scale, h * self.scale)
+            }
+            Panel::Calendar if self.cal_year_view => {
+                let (cols, rows) = (YEAR_COLS as f32, YEAR_ROWS as f32);
+                let w = 2.0 * CAL_PAD + cols * 7.0 * CAL_CELL + (cols - 1.0) * YEAR_GAP_X;
+                let h = CAL_HEAD + rows * (YEAR_MHEAD + CAL_NAMES + 6.0 * CAL_ROW) + (rows - 1.0) * YEAR_GAP_Y + CAL_BOTTOM;
+                (w * self.scale, h * self.scale)
             }
             _ => {
                 let w = 8.0 * CAL_CELL + 2.0 * CAL_PAD;
@@ -2605,6 +2623,7 @@ impl Ui {
             let tm = sys::local_tm(sys::now_unix());
             self.cal_year = tm.tm_year + 1900;
             self.cal_month = tm.tm_mon;
+            self.cal_year_view = false;
             self.set_panel(Panel::Calendar);
         }
     }
@@ -2949,6 +2968,7 @@ impl Ui {
                 let tm = sys::local_tm(sys::now_unix());
                 self.cal_year = tm.tm_year + 1900;
                 self.cal_month = tm.tm_mon;
+                self.cal_year_view = false;
                 self.set_panel(Panel::Calendar);
                 None
             }
@@ -3084,6 +3104,24 @@ impl Ui {
                 }
             }
             return out;
+        }
+
+        // kalendár: kliknutie (ľavé aj pravé) prepne medzi mesiacom a celým rokom; v ročnom pohľade ľavé na mesiac ho otvorí
+        if self.panel == Panel::Calendar && matches!(button, BTN_LEFT | BTN_RIGHT) {
+            match self.hit_at(x, y) {
+                Some(Hit::CalMonth(m)) if self.cal_year_view && button == BTN_LEFT => {
+                    self.cal_month = m as i32;
+                    self.cal_year_view = false;
+                    self.rebuild_cal();
+                    return out;
+                }
+                Some(Hit::Panel | Hit::CalMonth(_)) => {
+                    self.cal_year_view = !self.cal_year_view;
+                    self.rebuild_cal();
+                    return out;
+                }
+                _ => {}
+            }
         }
 
         let Some(h) = self.hit_at(x, y) else { return out };
@@ -3593,7 +3631,13 @@ impl Ui {
             }
         }
         if self.panel == Panel::Calendar && self.hover.is_some() {
-            self.cal_shift(if value > 0.0 { 1 } else { -1 });
+            let d = if value > 0.0 { 1 } else { -1 };
+            if self.cal_year_view {
+                // ročný pohľad: koleso mení rok
+                self.cal_year = (self.cal_year + d).clamp(1900, 2200);
+            } else {
+                self.cal_shift(d);
+            }
         }
         if self.panel == Panel::Wifi && self.hover.is_some() && self.wifi_pw.is_none() {
             self.wifi_acc += value;
@@ -6038,7 +6082,78 @@ impl Ui {
         }
     }
 
+    /// Celý rok: 4 × 3 mesiace (písmo a bunky ako pri jednom mesiaci), mesiac sa otvorí ľavým klikom.
+    fn build_year(&mut self, frame: &mut Frame, text: &mut Text, pill: Rect, top: f32, pa: f32) {
+        let s = self.scale;
+        let t = self.theme;
+        let px = self.px_font();
+        let px_s = px * 0.9;
+        let (cw, _) = self.cal_size();
+        let x_start = pill.x + (pill.w - cw) * 0.5 + CAL_PAD * s;
+        let cell = CAL_CELL * s;
+        let row_h = CAL_ROW * s;
+        let (block_w, gap_x, gap_y) = (7.0 * cell, YEAR_GAP_X * s, YEAR_GAP_Y * s);
+        let block_h = (YEAR_MHEAD + CAL_NAMES) * s + 6.0 * row_h;
+        let grid_w = YEAR_COLS as f32 * block_w + (YEAR_COLS as f32 - 1.0) * gap_x;
+        let (asc, desc) = text.line_metrics(px);
+        let (asc_s, desc_s) = text.line_metrics(px_s);
+        let today = sys::local_tm(sys::now_unix());
+
+        // hlavička: rok vycentrovaný (rok sa mení kolieskom myši)
+        let title = self.cal_year.to_string();
+        let tw = text.measure(&title, px);
+        let head_cy = top + CAL_HEAD * s * 0.5 + 2.0 * s;
+        text.layout_to(&mut frame.content, &title, px, x_start + (grid_w - tw) * 0.5, head_cy + (asc - desc) * 0.5, fade(t.fg, pa));
+
+        let names: Vec<String> = (0..7).map(|d| sys::strftime_str("%a", &sys::make_tm(2024, 0, 1 + d)).chars().take(2).collect()).collect();
+        for m in 0..12usize {
+            let (col, row) = (m % YEAR_COLS, m / YEAR_COLS);
+            let bx = x_start + col as f32 * (block_w + gap_x);
+            let by = top + CAL_HEAD * s + row as f32 * (block_h + gap_y);
+            let rect = Rect::new(bx, by, block_w, block_h);
+            self.hits.push((rect, Hit::CalMonth(m)));
+            if self.hover == Some(Hit::CalMonth(m)) {
+                frame.content.push(Item::Rect { r: rect, radius: 10.0 * s, soft: 0.8, color: fade(t.fg, 0.08 * pa) });
+            }
+            let first = sys::make_tm(self.cal_year, m as i32, 1);
+            let this_month = self.cal_year == today.tm_year + 1900 && m as i32 == today.tm_mon;
+            let name = capitalize(&sys::strftime_str("%B", &first));
+            let nw = text.measure(&name, px);
+            let name_cy = by + YEAR_MHEAD * s * 0.5;
+            let name_col = if this_month { fade(t.accent, pa) } else { fade(t.fg, pa) };
+            text.layout_to(&mut frame.content, &name, px, bx + (block_w - nw) * 0.5, name_cy + (asc - desc) * 0.5, name_col);
+
+            let names_cy = by + YEAR_MHEAD * s + CAL_NAMES * s * 0.5;
+            for (d, n) in names.iter().enumerate() {
+                let w = text.measure(n, px_s);
+                text.layout_to(&mut frame.content, n, px_s, bx + (d as f32 + 0.5) * cell - w * 0.5, names_cy + (asc_s - desc_s) * 0.5, fade(t.fg, 0.55 * pa));
+            }
+            let offset = (first.tm_wday + 6) % 7; // pondelok = 0
+            let days = days_in_month(self.cal_year, m as i32);
+            let grid_top = by + (YEAR_MHEAD + CAL_NAMES) * s;
+            for day in 1..=days {
+                let idx = (offset + day - 1) as usize;
+                let (r, c) = (idx / 7, idx % 7);
+                let cx = bx + (c as f32 + 0.5) * cell;
+                let cy = grid_top + (r as f32 + 0.5) * row_h;
+                let label = day.to_string();
+                let w = text.measure(&label, px);
+                let col = if this_month && day == today.tm_mday {
+                    let rr = Rect::new(cx - cell * 0.5 + 2.0 * s, cy - row_h * 0.5 + 2.0 * s, cell - 4.0 * s, row_h - 4.0 * s);
+                    frame.content.push(Item::Rect { r: rr, radius: 9.0 * s, soft: 0.8, color: fade(t.accent, pa) });
+                    fade(t.on_accent, pa)
+                } else {
+                    fade(t.fg, pa)
+                };
+                text.layout_to(&mut frame.content, &label, px, cx - w * 0.5, cy + (asc - desc) * 0.5, col);
+            }
+        }
+    }
+
     fn build_calendar(&mut self, frame: &mut Frame, text: &mut Text, pill: Rect, top: f32, pa: f32) {
+        if self.cal_year_view {
+            return self.build_year(frame, text, pill, top, pa);
+        }
         self.rebuild_cal();
         let s = self.scale;
         let t = self.theme;
@@ -6181,6 +6296,45 @@ mod tests {
         assert!(ui.cal_t.x > 0.99, "cal_t nesmie byť snapnuté na 0 pri prepínaní panelov");
         assert!(!ui.big_snap, "rozmery nesmú byť snapnuté, pružiny ich majú prepínanie");
         assert_eq!(ui.panel, Panel::Trash);
+    }
+
+    #[test]
+    fn calendar_click_switches_between_month_and_year() {
+        let mut ui = menu_ui();
+        ui.external_action("calendar");
+        assert_eq!(ui.panel, Panel::Calendar);
+        assert!(!ui.cal_year_view);
+        let (w0, h0) = ui.panel_dims(Panel::Calendar);
+        ui.pill = Rect::new(0.0, 0.0, w0, h0);
+        ui.ptr = Some((10.0, 10.0));
+        let now = Instant::now();
+        // ľavé aj pravé tlačidlo otvorí celý rok; panel sa zväčší na 4 × 3 mesiace
+        ui.click(BTN_RIGHT, now);
+        assert!(ui.cal_year_view);
+        let (w1, h1) = ui.panel_dims(Panel::Calendar);
+        assert!(w1 > 2.0 * w0 && h1 > 2.0 * h0, "{w1}x{h1} vs {w0}x{h0}");
+        ui.click(BTN_LEFT, now);
+        assert!(!ui.cal_year_view, "ďalšie kliknutie mimo mesiaca vráti mesiac");
+        ui.click(BTN_LEFT, now);
+        assert!(ui.cal_year_view);
+        // ľavé kliknutie na mesiac ho otvorí
+        ui.hits.clear();
+        ui.hits.push((Rect::new(0.0, 0.0, 50.0, 50.0), Hit::CalMonth(7)));
+        ui.ptr = Some((5.0, 5.0));
+        ui.click(BTN_LEFT, now);
+        assert!(!ui.cal_year_view && ui.cal_month == 7);
+        // koleso v ročnom pohľade mení rok, v mesačnom mesiac
+        ui.hits.clear();
+        ui.click(BTN_LEFT, now);
+        assert!(ui.cal_year_view);
+        let (y, m) = (ui.cal_year, ui.cal_month);
+        ui.hover = Some(Hit::Panel);
+        ui.scroll(1.0);
+        assert_eq!((ui.cal_year, ui.cal_month), (y + 1, m));
+        // znovu otvorený kalendár začína mesiacom
+        ui.set_panel(Panel::None);
+        ui.external_action("calendar");
+        assert!(!ui.cal_year_view);
     }
 
     #[test]

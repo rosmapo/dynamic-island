@@ -30,7 +30,7 @@ Obsah:
 |---|---|---|
 | `network` | ikona Wi-Fi (4 úrovne signálu) / ethernet / odpojené, tooltip so SSID, IP, signálom | sysfs, `/proc/net/wireless`, `iw`, `ip` |
 | `vpn` | odznak, keď beží rozhranie zodpovedajúce `interfaces` (napr. `tun*`) | `/sys/class/net` |
-| `clock` | čas (`strftime`), po kliku kalendár s číslami týždňov | systémový čas, `setlocale` |
+| `clock` | čas (`strftime`), po kliku kalendár s číslami týždňov; kliknutie do kalendára (ľavé / pravé) ukáže celý rok (4 × 3 mesiace, koliesko = zmena roka, klik na mesiac ho otvorí, ďalší klik vráti mesiac) | systémový čas, `setlocale` |
 | `keyboard` | skratka aktuálneho rozloženia (SK/US), klik prepína | Wayfire IPC |
 | `audio` | odznak len pri stlmení; HUD pri zmene hlasitosti | `wpctl`, `pactl subscribe` |
 | `capslock` | odznak pri zapnutom Caps Lock | `/sys/class/leds/*::capslock` |
@@ -529,7 +529,7 @@ Hodnota je **vstavaná akcia** alebo **shell príkaz**. Prázdna hodnota = nič.
 
 | Akcia | Účinok |
 |---|---|
-| `calendar` | kalendár (koliesko = zmena mesiaca) |
+| `calendar` | kalendár (koliesko = zmena mesiaca; kliknutie ukáže celý rok, v ňom koliesko mení rok a klik na mesiac ho otvorí) |
 | `clipboard`, `notifications`, `media`, `trash`, `wallpaper`, `wifi`, `bluetooth`, `audio`, `monitor` | príslušný panel (`notifications` = história notifikácií) |
 | `capture` | panel snímania ([6.14b](#614b-capture--snímka-obrazovky-a-nahrávanie)); ak práve beží odpočet alebo nahrávanie (svieti odznak REC), klik ich **ukončí** |
 | `module:NAZOV` | aj v `on_click` modulu (nielen v menu): `module:capture`, `module:monitor`, `module:power` (iné menu)… |
