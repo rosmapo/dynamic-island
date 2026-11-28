@@ -111,7 +111,7 @@ Voliteľné programy podľa používaných modulov (podrobnosti v [5.3](#53-exte
 | `imagemagick` | `magick` / `convert` | náhľady tapiet, obaly v module `media` |
 | `wl-clipboard`, `cliphist` | `wl-paste`, `wl-copy`, `cliphist` | panel schránky, vloženie hesla Wi-Fi |
 | `mpv` (len podľa configu) | `mpv` | položky menu s rádiom |
-| vlastné skripty | `lumix`, `~/.config/wayfire/scripts/wallpaper`, … | jas, tapety — pozri [5.6](#56-osobné-skripty-a-konvencie) |
+| vlastné skripty | `~/.config/wayfire/scripts/wallpaper`, … | tapety — pozri [5.6](#56-osobné-skripty-a-konvencie) |
 
 ### 2.4 Písma
 
@@ -361,7 +361,6 @@ Spúšťajú sa podľa **názvu** (cez `PATH`), v konfigurácii sa **nedajú** z
 | `magick` / `convert` | `wallpaper.rs`, `mpris.rs` | náhľady tapiet; prevod obalov (`mpris:artUrl`, najčastejšie JPEG) na PNG | ImageMagick 6 aj 7 |
 | `wl-paste` | `wifi.rs` | vloženie hesla (Ctrl+V) | `wl-clipboard` |
 | `sh` | všade | spúšťanie príkazov z configu | |
-| `lumix` | **config** (`[brightness] get`/`set`) | jas | nahraditeľné v configu |
 | `cliphist`, `wl-copy` | **config** (`[clipboard] list_command`/`copy_command`) | schránka | nahraditeľné v configu |
 | `nm-connection-editor` | **config** (`[wifi] editor_command`) | tlačidlo správcu pripojení | nahraditeľné |
 | príkazy tapiet | **config** (`[wallpaper] *_command`) | nastavenie tapety a tém, pozri [5.6](#56-osobné-skripty-a-konvencie) | ľubovoľný nástroj |
@@ -425,7 +424,7 @@ služby (nie na Debian).
 - **Inhibítor nečinnosti** (`~/.idle_inhibit`): súbor vytvára/maže Wayfire skript viazaný na Super+Z; ostrovček
   len sleduje existenciu (ikona). Samotné blokovanie nečinnosti rieši kompozitor/`swayidle`.
 - **Rekordér**: odznak REC ukazuje odpočet a čas nahrávania z panelu `capture`.
-- **Jas** (`lumix`): pozri [6.10](#610-brightness) pre kontrakt príkazu.
+- **Jas**: `--brightness` ide predvolene priamo cez DDC/CI (modul `monitor`); vlastný príkaz pozri [6.10](#610-brightness).
 - **Skripty dashboardu** (`config/dynamic-island/scripts/*.sh`): ukážkové skripty pre položky menu s `exec`
   (cpu, ram, teplota, disk, kôš…); sú osobné, kopírujú sa s configom.
 
@@ -456,8 +455,8 @@ služby (nie na Debian).
    a odstráň modul `keyboard`.
 5. Audio: `wpctl status`, `pactl info`. Sieť: `ip`, `iw`; NetworkManager beží? (`nmcli`).
 6. D-Bus: `busctl --user status org.freedesktop.Notifications` (nesmie ho držať iný démon); UDisks2, BlueZ bežia.
-7. `ddcutil detect` → nastav `[monitor] bus`, over VCP kódy svojho monitora (predvolené sú pre Iiyama PL2493H).
-8. Presuň/skontroluj osobné skripty (`lumix`, tapety, `~/.idle_inhibit` skript).
+7. Pri `[monitor] bus = "auto"` sa bus nájde sám; ak nie, `ddcutil detect` → nastav `bus`. Over VCP kódy svojho monitora (predvolené sú pre Iiyama PL2493H).
+8. Presuň/skontroluj osobné skripty (tapety, `~/.idle_inhibit` skript).
 9. Prenes `~/.config/dynamic-island/` (config, `icons/`, `scripts/`, `colors.css`).
 10. `dynamic-island --check`, potom spustiť a sledovať stderr/`journalctl`.
 
@@ -655,12 +654,19 @@ Overenie prehrávača: `playerctl -p NAZOV metadata` / `busctl --user list | gre
 | Kľúč | Predvolené | Popis |
 |---|---|---|
 | `step` | `10` | krok pre `--brightness up/down` (%) |
-| `get` | `"lumix get"` | príkaz, ktorý vypíše aktuálny jas |
-| `set` | `"lumix set \"{value}\""` | príkaz nastavenia; `{value}` = `STEP+` / `STEP-` (napr. `10+`) alebo celé číslo (percento) |
+| `get` | *(prázdne)* | voliteľný príkaz, ktorý vypíše aktuálny jas; prázdne = priamo cez DDC/CI |
+| `set` | *(prázdne)* | voliteľný príkaz nastavenia; `{value}` = `STEP+` / `STEP-` (napr. `10+`) alebo celé číslo (percento); prázdne = priamo cez DDC/CI |
 | `icons` | `f00de f00df f00e0` | ikony HUD jasu |
 
-**Kontrakt príkazov:** výstup (stdout + stderr) musí obsahovať **percento** (`NN%`), prvé nájdené sa zobrazí v HUD.
-Pri inom nástroji (`brightnessctl`, `ddcutil`) uprav `get`/`set` tak, aby spĺňali túto dohodu (prípadne cez obalový skript).
+**Predvolene** (`get` a `set` prázdne) ide `--brightness up|down|get|N` priamo cez DDC/CI zbernicu z `[monitor]`
+(`bus`, `native`), bez externého príkazu. Jas sa berie ako percento 0–100, rovnako ako v paneli monitora. Pevné číslo
+(`--brightness 50`) nič nečíta a skončí hneď po zápise; `up`/`down` najprv prečítajú aktuálnu hodnotu. Odstup medzi
+príkazmi (50 ms) stráži zámok v `$XDG_RUNTIME_DIR/dynamic-island/`, takže rýchle opakovanie z viacerých procesov
+monitor nezahltí.
+
+**Kontrakt vlastných príkazov** (ak `get` / `set` nastavíš, platia namiesto DDC/CI): výstup (stdout + stderr) musí
+obsahovať **percento** (`NN%`), prvé nájdené sa zobrazí v HUD. Pri inom nástroji (`brightnessctl`, `ddcutil`) uprav
+`get`/`set` tak, aby spĺňali túto dohodu (prípadne cez obalový skript).
 
 ### 6.11 `[disks]`
 
@@ -731,7 +737,7 @@ neúspechu sa zmaže. Po úspešnom pripojení zostane uložený a pripája sa s
 |---|---|---|
 | `font_size` | `15` (8–64) | písmo |
 | `width` | `380` (240–800) | šírka panela |
-| `bus` | `"10"` | číslo I²C busu (`/dev/i2c-N`; zistíš `ddcutil detect`) |
+| `bus` | `"auto"` | číslo I²C busu (`/dev/i2c-N`); `auto` (aj prázdne) = prvý pripojený externý monitor podľa `/sys/class/drm/*/ddc` (vstavané panely eDP/LVDS/DSI sa preskakujú). Pevné číslo zistíš cez `ddcutil detect` |
 | `native` | `true` | jas, kontrast, preset a vstup sa nastavujú priamo cez `/dev/i2c-N` (DDC/CI v Ruste, rýchlejšie, bez podprocesu). Potrebuje modul `i2c-dev` a skupinu `i2c`; ak to nejde (alebo `bus` nie je číslo), použije sa `ddcutil`. `false` = vždy `ddcutil` |
 | `presets` | `[5, 6, 8]` | VCP hodnoty teplotného presetu (VCP 0x14) |
 | `preset_labels` | `["6500 K","7500 K","9300 K"]` | popisy (rovnaký počet ako `presets`, inak `0xNN`) |
@@ -1218,7 +1224,7 @@ urgentné majú červený pásik vľavo. Koliesko/touchpad posúva po kartách (
 | Žiadne notifikácie | iný démon drží `org.freedesktop.Notifications` (`busctl --user status org.freedesktop.Notifications`) |
 | Disky sa nepripájajú | beží `udisks2`? polkit pravidlá; `[disks] automount` |
 | Panel Wi-Fi/Bluetooth prázdny | `systemctl status NetworkManager` / `bluetooth`; D-Bus system bus |
-| Monitor panel „ddcutil nie je dostupný alebo monitor neodpovedá“ | `ddcutil detect`, správny `bus`, modul jadra `i2c-dev`, práva k `/dev/i2c-*` |
+| Monitor panel „ddcutil nie je dostupný alebo monitor neodpovedá“ | `ls /sys/class/drm/*/ddc` (pri `bus = "auto"`), `ddcutil detect`, správny `bus`, modul jadra `i2c-dev`, práva k `/dev/i2c-*` |
 | Zlý dátum/jazyk hodín | `locale -a` — chýba `sk_SK.UTF-8` (`dpkg-reconfigure locales`) |
 | Chyba konfigurácie | `dynamic-island --check`, `journalctl --user -u dynamic-island -f` |
 | Zombie `[pactl] <defunct>` | oprava je v kóde (reštart cez `exec` ukončí `pactl subscribe` a vyzdvihne ho); starší binárny stav ich nechával |

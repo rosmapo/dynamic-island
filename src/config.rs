@@ -686,8 +686,8 @@ BUILTIN_MODULES.map(String::from).to_vec()
             vol_step: audio.f64_or("step", 5.0).max(1.0) as u32,
             vol_limit: audio.f64_or("limit", 1.0).max(0.1),
             bright_step: t.sub("brightness").f64_or("step", 10.0).max(1.0) as u32,
-            bright_get: t.sub("brightness").str_or("get", "lumix get"),
-            bright_set: t.sub("brightness").str_or("set", "lumix set \"{value}\""),
+            bright_get: t.sub("brightness").str_or("get", ""),
+            bright_set: t.sub("brightness").str_or("set", ""),
             bright_icons: t
                 .sub("brightness")
                 .strs("icons")

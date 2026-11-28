@@ -299,7 +299,7 @@ scan_ms = 4000
 # editor_label = "Správca"
 
 [monitor]
-bus = "10"
+bus = "auto"          # číslo /dev/i2c-N, alebo auto = prvý pripojený externý monitor
 width = 350
 font_size = 17
 night_switcher = "~/.config/dynamic-island/scripts/bluelight.sh"
@@ -355,8 +355,9 @@ hide_bar = true
 
 [brightness]          # HUD jasu; skratky nastav vo wayfire.ini (pozri README)
 step = 10
-get  = "lumix get"
-set  = "lumix set \"{value}\""   # {value} = "10+", "10-" alebo číslo; v výstupe sa hľadá NN%
+# Jas sa nastavuje priamo cez DDC/CI ([monitor] bus). Voliteľný vlastný príkaz (musí vypísať NN%):
+# get  = "brightnessctl -m | cut -d, -f4"
+# set  = "brightnessctl set {value}%"   # {value} = "10+", "10-" alebo číslo
 # icons = [...]
 
 # Natívne zdroje dashboardu (exec = "builtin:…")

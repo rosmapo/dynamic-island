@@ -417,7 +417,7 @@
   "section": "brightness",
   "key": "get",
   "kind": "str_or",
-  "default": "lumix get",
+  "default": "",
   "min": null,
   "max": null,
   "comment": ""
@@ -426,10 +426,10 @@
   "section": "brightness",
   "key": "set",
   "kind": "str_or",
-  "default": "lumix set \"{value}\"",
+  "default": "",
   "min": null,
   "max": null,
-  "comment": "{value} = \"10+\", \"10-\" alebo číslo; v výstupe sa hľadá NN%"
+  "comment": "voliteľné; prázdne = priamo cez DDC/CI; {value} = \"10+\", \"10-\" alebo číslo, vo výstupe sa hľadá NN%"
  },
  {
   "section": "network",
@@ -1182,7 +1182,7 @@
   "section": "monitor",
   "key": "bus",
   "kind": "str_or",
-  "default": "10",
+  "default": "auto",
   "min": null,
   "max": null,
   "comment": ""

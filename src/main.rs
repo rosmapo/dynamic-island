@@ -250,43 +250,57 @@ fn first_percent(s: &str) -> Option<u32> {
     None
 }
 
-/// `--brightness up|down|get|N`: spustí príkaz z [brightness], pošle HUD bežiacemu ostrovčeku.
+/// `--brightness up|down|get|N`: nastaví / zistí jas a pošle HUD bežiacemu ostrovčeku. Predvolene priamo cez DDC/CI
+/// (modul `monitor`, bez externého príkazu); neprázdne `[brightness] get` / `set` ho nahradia príkazom (hľadá sa `NN%`).
 fn brightness(cfg: &config::Config, arg: &str) -> i32 {
     let step = cfg.bright_step;
-    let cmd = match arg {
-        "get" => cfg.bright_get.clone(),
-        "up" | "+" => cfg.bright_set.replace("{value}", &format!("{step}+")),
-        "down" | "-" => cfg.bright_set.replace("{value}", &format!("{step}-")),
-        n if n.parse::<u32>().is_ok() => cfg.bright_set.replace("{value}", n),
-        _ => {
-            eprintln!("neznámy argument '{arg}' (up|down|get|PERCENTO)");
-            return 2;
-        }
+    let external = match arg {
+        "get" => cfg.bright_get.trim().to_string(),
+        _ => cfg.bright_set.trim().to_string(),
     };
-    let out = std::process::Command::new("sh").arg("-c").arg(&cmd).stdin(std::process::Stdio::null()).output();
-    let text = match out {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr),
-        Err(e) => {
-            eprintln!("príkaz '{cmd}' sa nespustil: {e}");
-            return 1;
-        }
-    };
-    match first_percent(&text) {
-        Some(p) => {
-            let dir = config::hud_dir();
-            let _ = std::fs::create_dir_all(&dir);
-            let tmp = dir.join(".hud.tmp");
-            if std::fs::write(&tmp, format!("brightness {p}\n")).is_ok() {
-                let _ = std::fs::rename(&tmp, dir.join("hud"));
+    let percent = if external.is_empty() {
+        match monitor::brightness_cli(&cfg.monitor, arg, step) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("{e}");
+                return if e.starts_with("neznámy argument") { 2 } else { 1 };
             }
-            println!("{p}%");
-            0
         }
-        None => {
-            eprintln!("vo výstupe '{cmd}' som nenašiel percento: {}", text.trim());
-            1
+    } else {
+        let cmd = match arg {
+            "get" => external,
+            "up" | "+" => external.replace("{value}", &format!("{step}+")),
+            "down" | "-" => external.replace("{value}", &format!("{step}-")),
+            n if n.parse::<u32>().is_ok() => external.replace("{value}", n),
+            _ => {
+                eprintln!("neznámy argument '{arg}' (up|down|get|PERCENTO)");
+                return 2;
+            }
+        };
+        let out = std::process::Command::new("sh").arg("-c").arg(&cmd).stdin(std::process::Stdio::null()).output();
+        let text = match out {
+            Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr),
+            Err(e) => {
+                eprintln!("príkaz '{cmd}' sa nespustil: {e}");
+                return 1;
+            }
+        };
+        match first_percent(&text) {
+            Some(p) => p,
+            None => {
+                eprintln!("vo výstupe '{cmd}' som nenašiel percento: {}", text.trim());
+                return 1;
+            }
         }
+    };
+    let dir = config::hud_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = dir.join(".hud.tmp");
+    if std::fs::write(&tmp, format!("brightness {percent}\n")).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("hud"));
     }
+    println!("{percent}%");
+    0
 }
 
 #[cfg(test)]

@@ -14,7 +14,8 @@ use std::time::Duration;
 pub struct MonitorCfg {
     pub font_size: f32,
     pub width: f32,
-    /// I2C bus (napr. "10"; číslo z `/dev/i2c-N`, rovnaké ako pre `ddcutil --bus`)
+    /// I2C bus (napr. "10"; číslo z `/dev/i2c-N`, rovnaké ako pre `ddcutil --bus`); `auto` (predvolené, aj prázdne)
+    /// = prvý pripojený externý monitor podľa `/sys/class/drm`
     pub bus: String,
     /// komunikovať s monitorom priamo cez `/dev/i2c-N` (rýchlejšie); pri chybe prístupu sa použije `ddcutil`
     pub native: bool,
@@ -69,7 +70,7 @@ impl MonitorCfg {
         MonitorCfg {
             font_size: t.f64_or("font_size", 15.0).clamp(8.0, 64.0) as f32,
             width: t.f64_or("width", 380.0).clamp(240.0, 800.0) as f32,
-            bus: t.str_or("bus", "10"),
+            bus: t.str_or("bus", "auto"),
             native: t.bool_or("native", true),
             presets,
             preset_labels,
@@ -121,17 +122,24 @@ fn out(cmd: &str, args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-fn run_quiet(cmd: &str, args: &[&str]) {
-    let _ = Command::new(cmd)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-}
-
 /// `true`, keď sa priamy prístup na i2c ukázal nedostupný (chýba modul / práva) – ďalej sa používa `ddcutil`.
 static NATIVE_DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// Zistený bus pre `bus = "auto"` (zapamätá sa len nájdený; kým sa nenájde, hľadá sa pri každom volaní).
+static AUTO_BUS: Mutex<Option<u32>> = Mutex::new(None);
+
+/// Číslo busu ako text: pevné číslo z configu, alebo pri `auto` / prázdnom bus zo `/sys/class/drm`.
+fn resolve_bus(bus: &str) -> Option<String> {
+    let b = bus.trim();
+    if !b.is_empty() && !b.eq_ignore_ascii_case("auto") {
+        return Some(b.to_string());
+    }
+    let mut cached = AUTO_BUS.lock().unwrap_or_else(|e| e.into_inner());
+    if cached.is_none() {
+        *cached = crate::ddc::find_bus();
+    }
+    cached.map(|n| n.to_string())
+}
 
 fn native_bus(bus: &str, native: bool) -> Option<u32> {
     if native && !NATIVE_DISABLED.load(Ordering::SeqCst) {
@@ -149,25 +157,50 @@ fn disable_native(why: &str) {
 
 /// Aktuálna hodnota VCP funkcie. Jas a kontrast sú spojité (0–max), ostatné (preset, vstup) výberové – tam platí dolný bajt.
 fn get_vcp(bus: &str, feature: u8, native: bool) -> Option<u32> {
-    if let Some(n) = native_bus(bus, native) {
+    let bus = resolve_bus(bus)?;
+    if let Some(n) = native_bus(&bus, native) {
         match crate::ddc::get_vcp(n, feature) {
             Ok((cur, _)) => return Some(if matches!(feature, 0x10 | 0x12) { cur as u32 } else { (cur & 0xFF) as u32 }),
             Err(crate::ddc::Error::Unavailable(e)) => disable_native(&e),
             Err(crate::ddc::Error::Failed(_)) => {}
         }
     }
-    ddcutil_get(bus, feature)
+    ddcutil_get(&bus, feature)
 }
 
-fn set_vcp(bus: &str, feature: u8, value: u32, native: bool) {
-    if let Some(n) = native_bus(bus, native) {
+/// Zapíše VCP funkciu; `true` = zápis prešiel (pri `ddcutil` = jeho návratový kód 0).
+fn set_vcp_ok(bus: &str, feature: u8, value: u32, native: bool) -> bool {
+    let Some(bus) = resolve_bus(bus) else { return false };
+    if let Some(n) = native_bus(&bus, native) {
         match crate::ddc::set_vcp(n, feature, value.min(u16::MAX as u32) as u16) {
-            Ok(()) => return,
+            Ok(()) => return true,
             Err(crate::ddc::Error::Unavailable(e)) => disable_native(&e),
             Err(crate::ddc::Error::Failed(_)) => {}
         }
     }
-    ddcutil_set(bus, feature, value);
+    ddcutil_set(&bus, feature, value)
+}
+
+fn set_vcp(bus: &str, feature: u8, value: u32, native: bool) {
+    set_vcp_ok(bus, feature, value, native);
+}
+
+/// Jas z príkazového riadku (`--brightness up|down|N|get`) bez externého príkazu: `step` = krok pre `up` / `down`
+/// v percentách (jas sa berie ako percento 0–100, rovnako ako v paneli). Vráti výsledný jas.
+/// Bez `get` sa pri pevnom čísle nič nečíta, takže `--brightness 50` skončí hneď po zápise.
+pub fn brightness_cli(cfg: &MonitorCfg, arg: &str, step: u32) -> Result<u32, String> {
+    let read = || get_vcp(&cfg.bus, 0x10, cfg.native).ok_or_else(|| "monitor neodpovedá cez DDC/CI (skontroluj bus, modul i2c-dev a skupinu i2c)".to_string());
+    let target = match arg {
+        "get" => return read(),
+        "up" | "+" => (read()? + step).min(100),
+        "down" | "-" => read()?.saturating_sub(step),
+        n => n.parse::<u32>().map_err(|_| format!("neznámy argument '{arg}' (up|down|get|PERCENTO)"))?.min(100),
+    };
+    if set_vcp_ok(&cfg.bus, 0x10, target, cfg.native) {
+        Ok(target)
+    } else {
+        Err("jas sa nepodarilo nastaviť (skontroluj bus, modul i2c-dev a skupinu i2c)".into())
+    }
 }
 
 /// Podporuje continuous (C) aj simple non-continuous (SNC) z `ddcutil --terse`.
@@ -185,12 +218,16 @@ fn ddcutil_get(bus: &str, feature: u8) -> Option<u32> {
     None
 }
 
-fn ddcutil_set(bus: &str, feature: u8, value: u32) {
+fn ddcutil_set(bus: &str, feature: u8, value: u32) -> bool {
     let code = format!("{feature:02x}");
-    run_quiet(
-        "ddcutil",
-        &["setvcp", &code, &value.to_string(), "--bus", bus, "--noverify"],
-    );
+    Command::new("ddcutil")
+        .args(["setvcp", &code, &value.to_string(), "--bus", bus, "--noverify"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 /// Stav nočného režimu podľa `night_state` (kód 0 = zapnutý). Bez príkazu vráti `None`.
@@ -335,8 +372,15 @@ mod tests {
     #[test]
     fn default_config() {
         let c = MonitorCfg::from_table(&Table::new());
-        assert_eq!(c.bus, "10");
+        assert_eq!(c.bus, "auto");
         assert!(c.native, "priamy DDC/CI je predvolený");
+        assert_eq!(resolve_bus("7"), Some("7".to_string()), "pevné číslo sa nemení");
+        assert_eq!(resolve_bus(" 12 "), Some("12".to_string()));
+        assert_eq!(
+            brightness_cli(&c, "abc", 10),
+            Err("neznámy argument 'abc' (up|down|get|PERCENTO)".to_string()),
+            "neplatný argument skončí pred akýmkoľvek prístupom na zbernicu"
+        );
         assert_eq!(native_bus("10", true), Some(10));
         assert_eq!(native_bus("10", false), None);
         assert_eq!(native_bus("abc", true), None, "neplatné číslo busu = ddcutil");
