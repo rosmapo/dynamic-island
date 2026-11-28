@@ -142,8 +142,14 @@ impl CaptureCfg {
         CaptureCfg {
             font_size: t.f64_or("font_size", 15.0).clamp(8.0, 64.0) as f32,
             width: t.f64_or("width", 380.0).clamp(240.0, 800.0) as f32,
-            dir: expand_home(&t.str_or("dir", "~/Pictures/Screenshots")),
-            video_dir: expand_home(&t.str_or("video_dir", "~/Videos/Recordings")),
+            dir: {
+                let d = t.str_or("dir", "");
+                expand_home(if d.trim().is_empty() { crate::config::default_media_dir("PICTURES", "Pictures", "Screenshots") } else { d }.trim())
+            },
+            video_dir: {
+                let d = t.str_or("video_dir", "");
+                expand_home(if d.trim().is_empty() { crate::config::default_media_dir("VIDEOS", "Videos", "Recordings") } else { d }.trim())
+            },
             name: t.str_or("name", "%Y-%m-%d_%H-%M-%S"),
             delays,
             mode,
@@ -758,7 +764,13 @@ mod tests {
         assert_eq!(c.video_ext, "mp4");
         assert!(c.copy && c.notify && c.hide_bar);
         assert_eq!(c.slurp_args, vec!["-b", "#ffffff30", "-w", "0"]);
-        assert!(c.dir.ends_with("Pictures/Screenshots"));
+        // predvolené adresáre závisia od `~/.config/user-dirs.dirs` (napr. „Obrázky“), preto sa kontroluje len podadresár
+        assert!(c.dir.starts_with('/') && c.dir.ends_with("/Screenshots"), "{}", c.dir);
+        assert!(c.video_dir.starts_with('/') && c.video_dir.ends_with("/Recordings"), "{}", c.video_dir);
+        let t = crate::toml::parse("dir=\"~/x\"\nvideo_dir=\"/v\"\n").unwrap();
+        let c = CaptureCfg::from_table(&t, "");
+        assert_eq!(c.video_dir, "/v");
+        assert!(c.dir.ends_with("/x") && !c.dir.starts_with('~'));
     }
 
     #[test]

@@ -51,7 +51,7 @@ impl WifiCfg {
             font_size: t.f64_or("font_size", 15.0).clamp(8.0, 64.0) as f32,
             rows: t.f64_or("rows", 8.0).clamp(1.0, 30.0) as usize,
             width: t.f64_or("width", 420.0).clamp(200.0, 1000.0) as f32,
-            editor_command: t.str_or("editor_command", "nm-connection-editor"),
+            editor_command: t.str_or("editor_command", ""),
             editor_icon: t.str_or("editor_icon", ""),
             editor_label: t.str_or("editor_label", ""),
         }
@@ -556,7 +556,7 @@ mod tests {
     fn config_defaults() {
         let c = WifiCfg::from_table(&Table::new());
         assert_eq!((c.rows, c.width, c.font_size), (8, 420.0, 15.0));
-        assert_eq!(c.editor_command, "nm-connection-editor");
+        assert_eq!(c.editor_command, "");
         // bez ikony a textu sa tlačidlo nezobrazí
         assert_eq!(editor_text(&c.editor_icon, &c.editor_label), "");
     }

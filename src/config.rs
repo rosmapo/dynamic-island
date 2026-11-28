@@ -204,7 +204,7 @@ impl DrunCfg {
             vertical: matches!(d.str_or("order", "horizontal").trim().to_lowercase().as_str(), "vertical" | "vertikalne" | "columns"),
             hover: d.bool_or("hover", true),
             search: d.bool_or("search", false),
-            terminal: d.str_or("terminal", "foot"),
+            terminal: resolve_terminal(&d.str_or("terminal", "")),
             icon_theme: d.str_or("icon_theme", ""),
             desktop: d.str_or("desktop", ""),
             // `true` aj `"true"` (v úvodzovkách); všetko ostatné = vypnuté
@@ -449,8 +449,6 @@ impl Config {
         let nt = t.sub("notifications");
 
         let mut kb_names: HashMap<String, String> = HashMap::new();
-        kb_names.insert("Slovak".into(), "SK".into());
-        kb_names.insert("English (US)".into(), "US".into());
         for (k, v) in kb.sub("names") {
             if let Some(s) = v.as_str() {
                 kb_names.insert(k, s.to_string());
@@ -656,15 +654,15 @@ BUILTIN_MODULES.map(String::from).to_vec()
             hover_ms: isl.f64_or("tooltip_delay_ms", 450.0) as u64,
             collapse_ms: isl.f64_or("collapse_delay_ms", 700.0) as u64,
             poll_ms: isl.f64_or("poll_ms", 300.0).max(50.0) as u64,
-            colors_file: isl.str_or("colors_file", "~/.config/waybar/waybar-colors.css"),
+            colors_file: isl.str_or("colors_file", "~/.config/dynamic-island/colors.css"),
             color_spec,
             modules,
 
             clock_format: clock.str_or("format", "%A  %d. %B,  %H:%M"),
-            clock_locale: clock.str_or("locale", "sk_SK.UTF-8"),
+            clock_locale: clock.str_or("locale", ""),
             clock: btn(&clock, "calendar", "", ""),
 
-            net_iface: net.str_or("interface", "wlan0"),
+            net_iface: net.str_or("interface", ""),
             net_icons: net
                 .strs("icons")
                 .unwrap_or_else(|| ["\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"].map(String::from).to_vec()),
@@ -705,7 +703,14 @@ BUILTIN_MODULES.map(String::from).to_vec()
             caps: btn(&caps, "", "", ""),
             caps_text: caps.str_or("text", "CAPS"),
             inh_icon: inh.str_or("icon", "\u{f0f4}"),
-            inh_file: expand(&inh.str_or("file", "~/.idle_inhibit")),
+            inh_file: {
+                let f = inh.str_or("file", "");
+                if f.trim().is_empty() {
+                    hud_dir().join("idle-inhibit").to_string_lossy().into_owned()
+                } else {
+                    expand(f.trim())
+                }
+            },
             inh: btn(&inh, "inhibit-toggle", "", "Idle Inhibitor"),
             radio_icon: radio.str_or("icon", "\u{f0439}"),
             radio: btn(&radio, "track-stop:radio", "", "{name}\nKlik = vypnúť"),
@@ -1043,6 +1048,27 @@ mod tests {
     }
 
     #[test]
+    fn user_dirs_and_terminal() {
+        let txt = "# komentár\nXDG_DESKTOP_DIR=\"$HOME/Plocha\"\nXDG_PICTURES_DIR=\"$HOME/Obrázky\"\nXDG_VIDEOS_DIR=\"$HOME/\"\n";
+        assert_eq!(parse_user_dirs(txt, "PICTURES", "/home/u").as_deref(), Some("/home/u/Obrázky"));
+        assert_eq!(parse_user_dirs(txt, "VIDEOS", "/home/u"), None, "adresár rovný $HOME sa nepoužije");
+        assert_eq!(parse_user_dirs(txt, "MUSIC", "/home/u"), None);
+        assert_eq!(terminal_exec("foot"), "foot");
+        assert_eq!(terminal_exec("/usr/bin/alacritty"), "/usr/bin/alacritty -e");
+        assert_eq!(terminal_exec("gnome-terminal"), "gnome-terminal --");
+        assert_eq!(terminal_exec("kitty --single-instance"), "kitty --single-instance");
+        assert_eq!(resolve_terminal("myterm -x"), "myterm -x", "hodnota z configu sa nemení");
+        let dir = std::env::temp_dir().join(format!("di-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("footerm");
+        std::fs::write(&exe, "#!/bin/sh\n").unwrap();
+        assert!(!find_in_path("footerm", &dir.to_string_lossy()), "bez práva spustenia sa nenájde");
+        std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert!(find_in_path("footerm", &format!("/nonexistent:{}", dir.display())));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn config_defaults_and_custom() {
         let t = toml::parse(
             "modules=[\"clock\"]\n[clock]\nformat=\"%H\"\n[[custom]]\nname=\"eject\"\nexec=\"x watch\"\n[keyboard.names]\nCzech=\"CZ\"",
@@ -1052,7 +1078,11 @@ mod tests {
         assert_eq!(c.clock_format, "%H");
         assert_eq!(c.modules, vec!["clock", "eject"]);
         assert_eq!(c.kb_names["Czech"], "CZ");
-        assert_eq!(c.kb_names["Slovak"], "SK");
+        assert!(!c.kb_names.contains_key("Slovak"), "žiadne vstavané názvy rozložení, len z configu");
+        assert_eq!(c.net_iface, "", "predvolene automaticky podľa predvolenej trasy");
+        assert_eq!(c.clock_locale, "", "predvolene lokalita zo systému");
+        assert_eq!(c.colors_file, "~/.config/dynamic-island/colors.css");
+        assert!(c.inh_file.ends_with("/dynamic-island/idle-inhibit"), "{}", c.inh_file);
         assert_eq!(c.clock.click, "calendar");
         assert!(c.auto.enabled);
     }
@@ -1069,6 +1099,77 @@ mod tests {
 }
 
 /// Adresár pre HUD správy od externých skriptov (`dynamic-island --hud ...`).
+/// Osobný adresár z `$XDG_CONFIG_HOME/user-dirs.dirs` (`key` = `PICTURES`, `VIDEOS`, …), napr. `/home/u/Obrázky`.
+pub fn xdg_user_dir(key: &str) -> Option<String> {
+    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty())?;
+    let cfg = std::env::var("XDG_CONFIG_HOME").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("{home}/.config"));
+    parse_user_dirs(&std::fs::read_to_string(format!("{cfg}/user-dirs.dirs")).ok()?, key, &home)
+}
+
+/// Hodnota `XDG_<key>_DIR="…"` z textu `user-dirs.dirs` (`$HOME` sa nahradí `home`); len absolútne cesty.
+fn parse_user_dirs(text: &str, key: &str, home: &str) -> Option<String> {
+    let name = format!("XDG_{key}_DIR");
+    text.lines().find_map(|l| {
+        let (k, v) = l.trim().split_once('=')?;
+        if k.trim() != name {
+            return None;
+        }
+        let v = v.trim().trim_matches('"').replace("$HOME", home);
+        let v = v.trim_end_matches('/');
+        (v.starts_with('/') && v != home).then(|| v.to_string())
+    })
+}
+
+/// Adresár pre `[capture]`, ak ho config nezadá: `<osobný adresár XDG>/<podadresár>` (inak `~/<predvolený názov>/<podadresár>`).
+pub fn default_media_dir(key: &str, fallback: &str, sub: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let base = xdg_user_dir(key).unwrap_or_else(|| format!("{home}/{fallback}"));
+    format!("{base}/{sub}")
+}
+
+/// Cesta k spustiteľnému súboru `name` v adresároch `path_var` (formát `$PATH`).
+fn find_in_path(name: &str, path_var: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path_var.split(':').filter(|d| !d.is_empty()).any(|d| {
+        std::fs::metadata(std::path::Path::new(d).join(name)).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    })
+}
+
+/// Príkaz terminálu aj s prepínačom na spustenie programu (`alacritty -e`, `gnome-terminal --`, …); `foot` a `kitty`
+/// berú program priamo. Hodnota s medzerou (už s argumentmi) sa nemení.
+fn terminal_exec(term: &str) -> String {
+    let t = term.trim();
+    if t.contains(char::is_whitespace) {
+        return t.to_string();
+    }
+    let base = t.rsplit('/').next().unwrap_or(t);
+    let flag = match base {
+        "alacritty" | "xterm" | "uxterm" | "konsole" | "ghostty" => " -e",
+        "gnome-terminal" => " --",
+        "xfce4-terminal" => " -x",
+        "wezterm" => " start --",
+        _ => "",
+    };
+    format!("{t}{flag}")
+}
+
+/// Terminál pre aplikácie s `Terminal=true`: z configu, inak `$TERMINAL`, inak prvý nájdený v `$PATH`
+/// (foot, kitty, alacritty, wezterm, ghostty, konsole, gnome-terminal, xfce4-terminal, xterm, x-terminal-emulator); inak prázdny.
+fn resolve_terminal(configured: &str) -> String {
+    if !configured.trim().is_empty() {
+        return configured.trim().to_string();
+    }
+    if let Some(t) = std::env::var("TERMINAL").ok().filter(|t| !t.trim().is_empty()) {
+        return terminal_exec(&t);
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    ["foot", "kitty", "alacritty", "wezterm", "ghostty", "konsole", "gnome-terminal", "xfce4-terminal", "xterm", "x-terminal-emulator"]
+        .iter()
+        .find(|n| find_in_path(n, &path))
+        .map(|n| terminal_exec(n))
+        .unwrap_or_default()
+}
+
 pub fn hud_dir() -> PathBuf {
     let base = std::env::var("XDG_RUNTIME_DIR").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/tmp".into());
     PathBuf::from(base).join("dynamic-island")

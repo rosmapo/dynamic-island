@@ -320,6 +320,9 @@ fn run_action(a: Action, cfg: &Config, disk_tx: &Option<Tx<DiskCmd>>, tx: &Tx<Ms
             if std::path::Path::new(f).exists() {
                 let _ = std::fs::remove_file(f);
             } else {
+                if let Some(dir) = std::path::Path::new(f).parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
                 let _ = std::fs::write(f, b"");
             }
         }

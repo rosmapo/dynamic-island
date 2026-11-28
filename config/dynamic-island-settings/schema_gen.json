@@ -129,10 +129,10 @@
   "section": "drun",
   "key": "terminal",
   "kind": "str_or",
-  "default": "foot",
+  "default": "",
   "min": null,
   "max": null,
-  "comment": "pre aplikácie s Terminal=true"
+  "comment": "prázdne = $TERMINAL, inak prvý nájdený v $PATH"
  },
  {
   "section": "drun",
@@ -291,7 +291,7 @@
   "section": "island",
   "key": "colors_file",
   "kind": "str_or",
-  "default": "~/.config/waybar/waybar-colors.css",
+  "default": "~/.config/dynamic-island/colors.css",
   "min": null,
   "max": null,
   "comment": "@define-color surface / primary ..."
@@ -309,19 +309,19 @@
   "section": "clock",
   "key": "locale",
   "kind": "str_or",
-  "default": "sk_SK.UTF-8",
+  "default": "",
   "min": null,
   "max": null,
-  "comment": ""
+  "comment": "prázdne = lokalita zo systému"
  },
  {
   "section": "network",
   "key": "interface",
   "kind": "str_or",
-  "default": "wlan0",
+  "default": "",
   "min": null,
   "max": null,
-  "comment": ""
+  "comment": "prázdne = rozhranie s predvolenou trasou"
  },
  {
   "section": "network",
@@ -471,10 +471,10 @@
   "section": "inhibitor",
   "key": "file",
   "kind": "str_or",
-  "default": "~/.idle_inhibit",
+  "default": "",
   "min": null,
   "max": null,
-  "comment": ""
+  "comment": "prázdne = $XDG_RUNTIME_DIR/dynamic-island/idle-inhibit"
  },
  {
   "section": "radio",
@@ -1047,19 +1047,19 @@
   "section": "capture",
   "key": "dir",
   "kind": "str_or",
-  "default": "~/Pictures/Screenshots",
+  "default": "",
   "min": null,
   "max": null,
-  "comment": ""
+  "comment": "prázdne = Screenshots v osobnom adresári obrázkov (XDG)"
  },
  {
   "section": "capture",
   "key": "video_dir",
   "kind": "str_or",
-  "default": "~/Videos/Recordings",
+  "default": "",
   "min": null,
   "max": null,
-  "comment": ""
+  "comment": "prázdne = Recordings v osobnom adresári videí (XDG)"
  },
  {
   "section": "capture",
@@ -1578,7 +1578,7 @@
   "section": "wifi",
   "key": "editor_command",
   "kind": "str_or",
-  "default": "nm-connection-editor",
+  "default": "",
   "min": null,
   "max": null,
   "comment": ""

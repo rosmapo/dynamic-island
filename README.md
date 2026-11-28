@@ -34,7 +34,7 @@ Obsah:
 | `keyboard` | skratka aktuálneho rozloženia (SK/US), klik prepína | Wayfire IPC |
 | `audio` | odznak len pri stlmení; HUD pri zmene hlasitosti | `wpctl`, `pactl subscribe` |
 | `capslock` | odznak pri zapnutom Caps Lock | `/sys/class/leds/*::capslock` |
-| `inhibitor` | ikona, kým existuje súbor `~/.idle_inhibit` | existencia súboru |
+| `inhibitor` | ikona, kým existuje súbor-príznak (`[inhibitor] file`, predvolene `$XDG_RUNTIME_DIR/dynamic-island/idle-inhibit`) | existencia súboru |
 | `recorder` | odznak REC: odpočet a čas nahrávania z panelu `capture`; klik (`on_click = "capture"`) ho zastaví | interný stavový súbor |
 | `radio` | ikona, kým beží sledovaný proces (položka menu s `track`) | vlastné sledovanie procesu |
 | `media` | ikona, kým je aktívny prehrávač (MPRIS); klik otvorí panel „Práve hrá“ | D-Bus `org.mpris.MediaPlayer2.*` |
@@ -181,7 +181,7 @@ procesy (`track`) aj `pactl subscribe`. Zmena farebného súboru (`colors_file`)
 | `~/.cache/dynamic-island/notif-icons/` | PNG ikony vyrobené z `image-data` (názov = hash obrázka); súbory staršie ako 90 dní sa pri štarte mažú |
 | `$XDG_RUNTIME_DIR/dynamic-island/hud` | rúra pre `--hud`/`--brightness` → HUD (záloha `/tmp`) |
 | `~/.cache/dynamic-island/wallpaper/` | stav tapiet (`current`, `applied-theme`) a náhľady `thumbs/` |
-| `~/.idle_inhibit` | súbor-príznak inhibítora nečinnosti (len sa sleduje jeho existencia) |
+| `$XDG_RUNTIME_DIR/dynamic-island/idle-inhibit` | súbor-príznak inhibítora nečinnosti (`[inhibitor] file`; len sa sleduje jeho existencia, `inhibit-toggle` ho vytvára/maže) |
 | `$XDG_RUNTIME_DIR/dynamic-island-rec` | stav nahrávania pre modul `recorder` (píše ho panel `capture`; interný, nenastavuje sa) |
 
 ### 3.3 Systemd používateľská služba
@@ -362,7 +362,7 @@ Spúšťajú sa podľa **názvu** (cez `PATH`), v konfigurácii sa **nedajú** z
 | `wl-paste` | `wifi.rs` | vloženie hesla (Ctrl+V) | `wl-clipboard` |
 | `sh` | všade | spúšťanie príkazov z configu | |
 | `cliphist`, `wl-copy` | **config** (`[clipboard] list_command`/`copy_command`) | schránka | nahraditeľné v configu |
-| `nm-connection-editor` | **config** (`[wifi] editor_command`) | tlačidlo správcu pripojení | nahraditeľné |
+| `nm-connection-editor` | **config** (`[wifi] editor_command`, predvolene vypnuté) | tlačidlo správcu pripojení | nahraditeľné |
 | príkazy tapiet | **config** (`[wallpaper] *_command`) | nastavenie tapety a tém, pozri [5.6](#56-osobné-skripty-a-konvencie) | ľubovoľný nástroj |
 
 ### 5.4 D-Bus služby
@@ -419,10 +419,9 @@ služby (nie na Debian).
   že `wallpaper_command = "~/.config/wayfire/scripts/wallpaper -v {path}"`, `background_command = "… -w {path}"`
   a `theme_command = "… -t {path}"`.
 - **Farby** (`[island] colors_file`): CSS s riadkami `@define-color meno #hex;` (formát matugen šablóny pre GTK).
-  Vzorový config používa `~/.config/dynamic-island/colors.css`; **predvolená hodnota v kóde je stále
-  `~/.config/waybar/waybar-colors.css`** (historická, zmeň v `config.rs`, ak ju nechceš).
-- **Inhibítor nečinnosti** (`~/.idle_inhibit`): súbor vytvára/maže Wayfire skript viazaný na Super+Z; ostrovček
-  len sleduje existenciu (ikona). Samotné blokovanie nečinnosti rieši kompozitor/`swayidle`.
+  Predvolená cesta je `~/.config/dynamic-island/colors.css`; keď súbor neexistuje, použije sa vstavaná paleta.
+- **Inhibítor nečinnosti** (`[inhibitor] file`, predvolene `$XDG_RUNTIME_DIR/dynamic-island/idle-inhibit`): súbor vytvára/maže
+  `inhibit-toggle` alebo tvoj skript (napr. na Super+Z); ostrovček len sleduje existenciu (ikona). Samotné blokovanie nečinnosti rieši kompozitor/`swayidle`.
 - **Rekordér**: odznak REC ukazuje odpočet a čas nahrávania z panelu `capture`.
 - **Jas**: `--brightness` ide predvolene priamo cez DDC/CI (modul `monitor`); vlastný príkaz pozri [6.10](#610-brightness).
 - **Skripty dashboardu** (`config/dynamic-island/scripts/*.sh`): ukážkové skripty pre položky menu s `exec`
@@ -433,11 +432,11 @@ služby (nie na Debian).
 - **UI texty sú po slovensky natvrdo v kóde** (napr. „Obnoviť vybrané“, „Vyprázdniť kôš“, „Natrvalo vymazať N položiek?“,
   „Párujem“, hlásenia chýb). Pre iný jazyk treba texty vytiahnuť zo zdrojákov (grep na diakritiku v `ui.rs`, `trash.rs`,
   `bluetooth.rs`, `wifi.rs`, `monitor.rs`, `disks.rs`).
-- Dátum a mesiace: `setlocale(LC_TIME)` z `[clock] locale` (predvolene **`sk_SK.UTF-8`**). Lokalita musí byť
-  vygenerovaná v systéme (`locale -a`, balík `locales`), inak sa použije predvolená.
+- Dátum a mesiace: `setlocale(LC_TIME)` z `[clock] locale` (predvolene prázdne = lokalita zo systému, `LC_TIME` / `LANG`).
+  Zadaná lokalita (napr. `sk_SK.UTF-8`) musí byť vygenerovaná v systéme (`locale -a`, balík `locales`), inak sa použije systémová.
 - Názvy rozložení klávesnice sa mapujú z názvov kompozitora (v Wayfire „Slovak“, „English (US)“) cez
-  `[keyboard.names]`; predvolené mapovanie: `Slovak → SK`, `English (US) → US`. **Iný kompozitor môže používať iné
-  názvy** — doplň ich do configu.
+  `[keyboard.names]`; **vstavané mapovanie nie je**, bez záznamu sa použijú prvé dve písmená názvu veľkými (`Slovak` → `SL`,
+  `English (US)` → `EN`). Skratky `SK` / `US` si nastav v configu (vzorový config ich obsahuje). Iný kompozitor môže používať iné názvy.
 
 ### 5.8 Špecifiká Debianu
 
@@ -456,7 +455,7 @@ služby (nie na Debian).
 5. Audio: `wpctl status`, `pactl info`. Sieť: `ip`, `iw`; NetworkManager beží? (`nmcli`).
 6. D-Bus: `busctl --user status org.freedesktop.Notifications` (nesmie ho držať iný démon); UDisks2, BlueZ bežia.
 7. Pri `[monitor] bus = "auto"` sa bus nájde sám; ak nie, `ddcutil detect` → nastav `bus`. Over VCP kódy svojho monitora (predvolené sú pre Iiyama PL2493H).
-8. Presuň/skontroluj osobné skripty (tapety, `~/.idle_inhibit` skript).
+8. Presuň/skontroluj osobné skripty (tapety, skript inhibítora nečinnosti).
 9. Prenes `~/.config/dynamic-island/` (config, `icons/`, `scripts/`, `colors.css`).
 10. `dynamic-island --check`, potom spustiť a sledovať stderr/`journalctl`.
 
@@ -498,7 +497,7 @@ V popisoch: **px** = logické pixely (pred násobením mierkou); hodnoty v zátv
 | `tooltip_delay_ms` | `450` | oneskorenie tooltipu po nabehnutí myši na modul |
 | `collapse_delay_ms` | `700` | oneskorenie zbalenia po odchode myši |
 | `poll_ms` | `300` (min. 50) | záloha: interval kontroly caps LED / inhibítora / recordera / `track_file`, keď nefunguje inotify (alebo Caps Lock bez udalostí Wayfire) |
-| `colors_file` | `~/.config/waybar/waybar-colors.css` | CSS s `@define-color` (pozri 6.3) |
+| `colors_file` | `~/.config/dynamic-island/colors.css` | CSS s `@define-color` (pozri 6.3) |
 
 ### 6.3 `[colors]` — farby
 
@@ -564,7 +563,7 @@ custom `{text} {tooltip} {class}`; hodiny: formát `strftime`.
 | Kľúč | Predvolené | Popis |
 |---|---|---|
 | `format` | `"%A  %d. %B,  %H:%M"` | `strftime` formát času v kapsule |
-| `locale` | `"sk_SK.UTF-8"` | lokalita pre názvy dní/mesiacov (musí byť vygenerovaná v systéme) |
+| `locale` | `""` | lokalita pre názvy dní/mesiacov; prázdne = zo systému (`LC_TIME` / `LANG`); zadaná musí byť vygenerovaná v systéme |
 | `tooltip` | `""` | `strftime` formát tooltipu |
 | `on_click*` | `calendar` | pozri 6.4 |
 
@@ -572,7 +571,7 @@ custom `{text} {tooltip} {class}`; hodiny: formát `strftime`.
 
 | Kľúč | Predvolené | Popis |
 |---|---|---|
-| `interface` | `"wlan0"` | sledované rozhranie (Wi-Fi alebo ethernet) |
+| `interface` | `""` | sledované rozhranie (Wi-Fi alebo ethernet); prázdne = rozhranie s predvolenou trasou (sleduje aj prepnutie Wi-Fi ↔ ethernet), bez trasy prvé fyzické rozhranie |
 | `icons` | 4 glyfy `f091f f0922 f0925 f0928` | ikony podľa sily signálu (od najslabšieho) |
 | `icon_ethernet` | `f0200` | ikona pri drôtovom rozhraní |
 | `icon_disconnected` | `f092d` | ikona pri odpojení |
@@ -595,10 +594,10 @@ custom `{text} {tooltip} {class}`; hodiny: formát `strftime`.
 | Sekcia | Kľúč | Predvolené | Popis |
 |---|---|---|---|
 | `[keyboard]` | `on_click*`, `tooltip` | `layout-toggle`, `"Klávesnica SK/US"` | |
-| `[keyboard.names]` | `"Názov v kompozitore" = "SKR"` | `Slovak = "SK"`, `"English (US)" = "US"` | mapovanie názvov rozložení na skratky (dopĺňa predvolené) |
+| `[keyboard.names]` | `"Názov v kompozitore" = "SKR"` | *(prázdne)* | mapovanie názvov rozložení na skratky; bez záznamu prvé dve písmená názvu (napr. `Slovak = "SK"`, `"English (US)" = "US"`) |
 | `[capslock]` | `text` | `"CAPS"` | text odznaku |
 | `[inhibitor]` | `icon` | `f0f4` | ikona |
-| | `file` | `~/.idle_inhibit` | súbor-príznak (existuje = aktívny) |
+| | `file` | *(prázdne)* | súbor-príznak (existuje = aktívny); prázdne = `$XDG_RUNTIME_DIR/dynamic-island/idle-inhibit` |
 | | `on_click*`, `tooltip` | `inhibit-toggle`, `"Idle Inhibitor"` | |
 | `[recorder]` | `on_click` | *(prázdne)* | napr. `"capture"`: klik na odznak ukončí odpočet / nahrávanie |
 | | `on_click*`, `tooltip` | —, — | tooltip: `{text}` |
@@ -717,7 +716,7 @@ sa otvoriť. Pozor na podmnožiny Nerd Fontu — `f00af` a `f0379` nemusia byť 
 | `font_size` | `15` (8–64) | `15` | písmo |
 | `rows` | `8` (1–30) | `8` | počet viditeľných riadkov (viac = skrolovanie) |
 | `width` | `420` (200–1000) | `380` (200–1000) | šírka panela |
-| `editor_command` | `"nm-connection-editor"` | `""` | príkaz tlačidla v hlavičke (prázdne = bez tlačidla) |
+| `editor_command` | `""` | `""` | príkaz tlačidla v hlavičke (napr. `nm-connection-editor`; prázdne = bez tlačidla) |
 | `editor_icon` / `editor_label` | `""` / `""` | `""` / `""` | ikona a/alebo text tlačidla; ak sú obe prázdne, tlačidlo sa nezobrazí |
 | `scan_ms` | — | `4000` (500–30000) | trvanie skenovania pri obnovení |
 
@@ -802,8 +801,8 @@ schránky (`wl-copy`).
 
 | Kľúč | Predvolené | Popis |
 |---|---|---|
-| `dir` | `~/Pictures/Screenshots` | adresár snímok (vytvorí sa) |
-| `video_dir` | `~/Videos/Recordings` | adresár videí (vytvorí sa) |
+| `dir` | *(prázdne)* | adresár snímok (vytvorí sa); prázdne = `Screenshots` v osobnom adresári obrázkov z `~/.config/user-dirs.dirs` (inak `~/Pictures/Screenshots`) |
+| `video_dir` | *(prázdne)* | adresár videí (vytvorí sa); prázdne = `Recordings` v osobnom adresári videí z `user-dirs.dirs` (inak `~/Videos/Recordings`) |
 | `name` | `%Y-%m-%d_%H-%M-%S` | vzor názvu súboru (`strftime`); prípona sa doplní |
 | `delays` | `[0, 3, 5, 10]` | ponúkané časovače v sekundách (najviac 6; 0 = hneď) |
 | `mode` | `"region"` | predvolená oblasť: `screen` / `window` / `region` |
@@ -992,7 +991,7 @@ najprv radia zhody na začiatku názvu, potom ostatné (názov, všeobecný náz
 | `padding`, `radius`, `cell_radius` | `15`, `30`, `15` | okraj okna, zaoblenie okna a zvýraznenej bunky |
 | `hover` | `true` | zvýraznenie bunky pod ukazovateľom; `false` = zvýrazňuje sa len výber z klávesnice, spúšťa klik |
 | `search` | `false` | viditeľný riadok hľadania; písaním sa filtruje vždy |
-| `terminal` | `"foot"` | pre aplikácie s `Terminal=true` (`terminal príkaz`) |
+| `terminal` | *(prázdne)* | pre aplikácie s `Terminal=true` (`terminal príkaz`); prázdne = `$TERMINAL`, inak prvý nájdený v `$PATH` (foot, kitty, alacritty, wezterm, ghostty, konsole, gnome-terminal, xfce4-terminal, xterm, x-terminal-emulator), s prepínačom na spustenie programu (`alacritty -e`, …) |
 | `icon_theme` | `""` | téma ikon (s `Inherits=`); prázdne = téma z nastavení GTK (`gtk-icon-theme-name` v `~/.config/gtk-4.0/settings.ini`, potom `gtk-3.0`), inak `hicolor` |
 | `desktop` | `""` | názov prostredia pre `OnlyShowIn` / `NotShowIn` (`Wayfire`); prázdne = nekontrolovať |
 
@@ -1206,7 +1205,6 @@ urgentné majú červený pásik vľavo. Koliesko/touchpad posúva po kartách (
 - Ostrovček nespravuje: schránku (`cliphist` plní samostatný proces), polkit agenta, nečinnosť (`swayidle`).
 - **`scripts/install.sh`** kopíruje `config/config.toml` (neexistuje; vzorový config je `config/dynamic-island/config.toml`)
   a **neinštaluje** systemd službu — použi ručný postup z 2.5.
-- Predvolené `colors_file` v kóde ukazuje na starú cestu (`~/.config/waybar/waybar-colors.css`); vzorový config ju prepisuje.
 - Opis služby v `dynamic-island.service` ešte spomína „nečinnosť“ (funkcia bola odstránená).
 - V `Cargo.toml` je `wayland-protocols` s funkciou `staging` už zbytočné.
 - V repozitári nie je `Cargo.lock`.
@@ -1225,6 +1223,6 @@ urgentné majú červený pásik vľavo. Koliesko/touchpad posúva po kartách (
 | Disky sa nepripájajú | beží `udisks2`? polkit pravidlá; `[disks] automount` |
 | Panel Wi-Fi/Bluetooth prázdny | `systemctl status NetworkManager` / `bluetooth`; D-Bus system bus |
 | Monitor panel „ddcutil nie je dostupný alebo monitor neodpovedá“ | `ls /sys/class/drm/*/ddc` (pri `bus = "auto"`), `ddcutil detect`, správny `bus`, modul jadra `i2c-dev`, práva k `/dev/i2c-*` |
-| Zlý dátum/jazyk hodín | `locale -a` — chýba `sk_SK.UTF-8` (`dpkg-reconfigure locales`) |
+| Zlý dátum/jazyk hodín | `locale -a` — chýba požadovaná lokalita (napr. `sk_SK.UTF-8`; `dpkg-reconfigure locales`) alebo `[clock] locale` nastav na prázdne (= systémová) |
 | Chyba konfigurácie | `dynamic-island --check`, `journalctl --user -u dynamic-island -f` |
 | Zombie `[pactl] <defunct>` | oprava je v kóde (reštart cez `exec` ukončí `pactl subscribe` a vyzdvihne ho); starší binárny stav ich nechával |

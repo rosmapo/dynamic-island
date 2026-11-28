@@ -148,15 +148,30 @@ fn glob_match(pat: &str, name: &str) -> bool {
     }
 }
 
+/// Rozhranie s predvolenou trasou; bez nej prvé fyzické rozhranie (má `device`) okrem `lo`, Wi-Fi má prednosť.
+fn auto_iface() -> String {
+    if let Some(i) = std::fs::read_to_string("/proc/net/route").ok().and_then(|r| crate::sysinfo::default_iface(&r)) {
+        return i;
+    }
+    let mut names: Vec<String> = std::fs::read_dir("/sys/class/net")
+        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != "lo" && std::path::Path::new(&format!("/sys/class/net/{n}/device")).exists()).collect())
+        .unwrap_or_default();
+    names.sort_by_key(|n| (!std::path::Path::new(&format!("/sys/class/net/{n}/wireless")).exists(), n.clone()));
+    names.into_iter().next().unwrap_or_default()
+}
+
 fn spawn_net(cfg: Config, tx: Tx<Msg>) {
     std::thread::spawn(move || {
-        let iface = cfg.net_iface.clone();
+        // prázdne `interface` = rozhranie s predvolenou trasou (zisťuje sa v každom cykle, takže sleduje aj prepnutie
+        // medzi Wi-Fi a ethernetom); bez trasy sa použije prvé fyzické rozhranie, ktoré nie je `lo`
+        let fixed = cfg.net_iface.trim().to_string();
         let mut last_net: Option<NetInfo> = None;
         let mut last_vpn: Option<Option<VpnInfo>> = None;
         let mut slow: u32 = 0;
         let mut cached = NetInfo::default();
         loop {
             // ---- hlavné rozhranie
+            let iface = if fixed.is_empty() { auto_iface() } else { fixed.clone() };
             let base = format!("/sys/class/net/{iface}");
             let wifi = std::path::Path::new(&format!("{base}/wireless")).exists();
             let up = read_trim(&format!("{base}/operstate")).map(|s| s == "up").unwrap_or(false);

@@ -102,7 +102,7 @@ name_size = 18
 hover = false            # zvýraznenie bunky pod ukazovateľom
 # search = false          # riadok hľadania vždy viditeľný (písaním sa filtruje aj bez neho)
 search = false
-# terminal = "foot"       # pre aplikácie s Terminal=true
+# terminal = "foot"       # pre aplikácie s Terminal=true; prázdne = $TERMINAL, inak prvý nájdený (foot, kitty, alacritty, …)
 # icon_theme = ""         # prázdne = téma z nastavení GTK (gtk-icon-theme-name), inak hicolor; napr. "Papirus"
 # desktop = ""            # napr. "Wayfire" pre OnlyShowIn / NotShowIn; prázdne = nekontrolovať
 autoclose = true
@@ -114,14 +114,14 @@ autoclose = true
 
 [clock]
 format = "%A  %d. %B,  %H:%M"
-locale = "sk_SK.UTF-8"
+locale = "sk_SK.UTF-8"                       # prázdne = lokalita zo systému
 on_click = "calendar"                        # kalendár sa rozbalí priamo v ostrovčeku
 # on_click_middle = "drun"
 on_click_middle = ""
 on_click_right = "notifications"
 
 [network]
-interface = "wlan0"
+interface = "wlan0"                          # prázdne = rozhranie s predvolenou trasou (automaticky)
 on_click = "~/.config/wayfire/scripts/VPN_switcher.sh"
 on_click_right = "anydesk"
 # icons = [...]  icon_ethernet  icon_disconnected   (predvolene Nerd Font ako vo waybare)
