@@ -1,4 +1,5 @@
-//! Modul wallpaper: mriežka náhľadov obrázkov; kliknutie spustí externý skript `command -v CESTA`.
+//! Modul wallpaper: mriežka náhľadov obrázkov; kliknutie spustí príkaz z konfigurácie (`wallpaper_command`
+//! alebo `background_command`, `{path}` = cesta k obrázku). Výber témy spustí `theme_command`.
 //! Náhľady (PNG so zaoblenými rohmi) vyrába ImageMagick do vlastnej cache.
 use crate::config::expand;
 use crate::data::Msg;
@@ -23,11 +24,16 @@ pub struct WallCfg {
     pub rows: usize,
     /// šírka náhľadu v logických px (výška = 9/16); náhľad sa vyrobí presne v tejto veľkosti
     pub thumb_w: f32,
-    /// skript, ktorý nastaví pozadie: `command -v CESTA`
-    pub command: String,
+    /// príkaz pre režim „wallpaper“: nastaví pozadie (a podľa potreby farby z obrázka); `{path}` = obrázok
+    pub wallpaper_command: String,
+    /// príkaz pre vybranú tému: nastaví len pozadie, farby nemení; `{path}` = obrázok
+    pub background_command: String,
+    /// príkaz pre výber témy: `{path}` = cesta k súboru témy, `{name}` = názov bez prípony;
+    /// prázdny = rozbaľovacia ponuka tém sa nezobrazí
+    pub theme_command: String,
     /// stav (`current`, `applied-theme`) a náhľady (`thumbs/`)
     pub cache_dir: String,
-    /// adresár s témami (`*.json` pre `command -t`)
+    /// adresár so súbormi tém (`*.json`), ktoré dostane `theme_command`
     pub themes_dir: String,
     /// šírka rozbaľovacej ponuky tém (px)
     pub theme_width: f32,
@@ -50,13 +56,15 @@ pub struct WallButton {
 impl WallCfg {
     pub fn from_table(t: &Table) -> WallCfg {
         WallCfg {
-            dir: t.str_or("directory", "~/.config/wayfire/media/wallpaper"),
+            dir: t.str_or("directory", "~/Pictures/Wallpapers"),
             columns: t.f64_or("columns", 4.0).clamp(1.0, 12.0) as usize,
             rows: t.f64_or("rows", 4.0).clamp(1.0, 20.0) as usize,
             thumb_w: t.f64_or("thumb_width", 160.0).clamp(60.0, 600.0) as f32,
-            command: t.str_or("command", "~/.config/wayfire/scripts/wallpaper"),
-            cache_dir: t.str_or("cache_dir", "~/.cache/wallpaper-chooser"),
-            themes_dir: t.str_or("themes_directory", "~/.config/matugen/themes"),
+            wallpaper_command: t.str_or("wallpaper_command", ""),
+            background_command: t.str_or("background_command", ""),
+            theme_command: t.str_or("theme_command", ""),
+            cache_dir: t.str_or("cache_dir", "~/.cache/dynamic-island/wallpaper"),
+            themes_dir: t.str_or("themes_directory", ""),
             theme_width: t.f64_or("theme_width", 170.0).clamp(80.0, 600.0) as f32,
             buttons: (1..=16)
                 .filter_map(|i| {
@@ -68,6 +76,11 @@ impl WallCfg {
             current_ring: t.bool_or("current_ring", true),
             button_max_width: Some(t.f64_or("button_max_width", 0.0)).filter(|w| *w > 0.0).map(|w| w.clamp(40.0, 1000.0) as f32),
         }
+    }
+
+    /// Je nastavený príkaz na výber témy (inak sa ponuka tém nezobrazuje).
+    pub fn has_themes(&self) -> bool {
+        !self.theme_command.trim().is_empty()
     }
 
     /// Rozmery náhľadu v logických px.
@@ -230,7 +243,8 @@ pub fn load(cfg: WallCfg, tx: Tx<Msg>) {
             .collect();
         let todo: Vec<usize> = (0..entries.len()).filter(|&i| !entries[i].ready).collect();
         let paths: Vec<(String, String)> = entries.iter().map(|e| (e.path.clone(), e.thumb.clone())).collect();
-        tx.send(Msg::WallThemes(list_themes(Path::new(&expand(&cfg.themes_dir))), read_applied_theme(&cfg)));
+        let themes = if cfg.has_themes() { list_themes(Path::new(&expand(&cfg.themes_dir))) } else { Vec::new() };
+        tx.send(Msg::WallThemes(themes, if cfg.has_themes() { read_applied_theme(&cfg) } else { String::new() }));
         tx.send(Msg::Wall(entries, read_current(&cfg)));
         for i in todo {
             let (src, dst) = &paths[i];
@@ -243,8 +257,15 @@ pub fn load(cfg: WallCfg, tx: Tx<Msg>) {
 
 static APPLY_LOCK: Mutex<()> = Mutex::new(());
 
+/// Chyba: výpis na stderr + notifikácia (ak je `notify-send`), aby chybu videl aj ten, kto ostrovček nespúšťa z terminálu.
 fn notify_error(msg: &str) {
     eprintln!("dynamic-island: wallpaper: {msg}");
+    let _ = Command::new("notify-send")
+        .args(["-u", "critical", "-a", "dynamic-island", "-i", "dialog-error", "Pozadie: chyba", msg])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 fn write_current(cfg: &WallCfg, path: &str) {
@@ -256,33 +277,82 @@ fn write_current(cfg: &WallCfg, path: &str) {
     }
 }
 
-/// Nastaví pozadie: `command -v CESTA` (pozadie + farby z obrázka) alebo `command -w CESTA` (`background_only`,
-/// pri vybranej téme). Notifikácie o chybách posiela skript; po úspechu sa zapíše `current` a príde `Msg::WallCurrent`.
+/// Zapamätá názov naposledy nastavenej témy (súbor `applied-theme`).
+fn write_applied_theme(cfg: &WallCfg, name: &str) {
+    let dir = PathBuf::from(expand(&cfg.cache_dir));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("applied-theme"), name);
+}
+
+/// Text do jednoduchých úvodzoviek pre `sh` (vnútorné `'` sa ošetria).
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Dosadí `{path}` a `{name}` (obe už ošetrené pre shell) do šablóny príkazu.
+fn fill_template(tpl: &str, path: &str, name: &str) -> String {
+    tpl.replace("{path}", &shell_quote(path)).replace("{name}", &shell_quote(name))
+}
+
+/// Spustí šablónu cez `sh -c` (preto fungujú `&&`, rúry aj vlastné skripty). Cesta je aj v premennej `WALLPAPER_PATH`,
+/// názov témy v `WALLPAPER_THEME`. `Ok(())` = návratový kód 0, inak text chyby (začiatok stderr).
+fn run_template(tpl: &str, path: &str, name: &str) -> Result<(), String> {
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg(fill_template(tpl, path, name))
+        .env("WALLPAPER_PATH", path)
+        .env("WALLPAPER_THEME", name)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("príkaz sa nepodarilo spustiť: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let err: String = err.trim().chars().take(300).collect();
+    Err(match (out.status.code(), err.is_empty()) {
+        (Some(c), true) => format!("`{tpl}` skončil s kódom {c}"),
+        (Some(c), false) => format!("`{tpl}` skončil s kódom {c}: {err}"),
+        (None, _) => format!("`{tpl}` bol ukončený signálom"),
+    })
+}
+
+/// Nastaví pozadie: v režime „wallpaper“ `wallpaper_command` (pozadie + farby), pri vybranej téme (`background_only`)
+/// `background_command` (len pozadie). Po úspechu sa zapíše `current` a príde `Msg::WallCurrent`.
 /// Beží vo vlastnom vlákne, zmeny sa serializujú.
 pub fn apply(cfg: WallCfg, path: String, background_only: bool, tx: Tx<Msg>) {
     std::thread::spawn(move || {
         let _g = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let st = Command::new(expand(&cfg.command)).arg(if background_only { "-w" } else { "-v" }).arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-        match st {
-            Ok(s) if s.success() => {
+        let (key, tpl) = if background_only { ("background_command", &cfg.background_command) } else { ("wallpaper_command", &cfg.wallpaper_command) };
+        if tpl.trim().is_empty() {
+            return notify_error(&format!("v sekcii [wallpaper] nie je nastavený `{key}`"));
+        }
+        match run_template(tpl, &path, "") {
+            Ok(()) => {
                 write_current(&cfg, &path);
                 tx.send(Msg::WallCurrent(path));
             }
-            Ok(s) => notify_error(&format!("{} skončil s kódom {:?}", cfg.command, s.code())),
-            Err(e) => notify_error(&format!("{} sa nepodarilo spustiť: {e}", cfg.command)),
+            Err(e) => notify_error(&e),
         }
     });
 }
 
-/// Nastaví tému: `command -t CESTA` (skript zapíše `applied-theme`); po úspechu príde `Msg::WallTheme(názov)`.
+/// Nastaví tému: `theme_command` (`{path}` = súbor témy, `{name}` = názov); po úspechu sa zapamätá názov
+/// (`applied-theme`) a príde `Msg::WallTheme(názov)`.
 pub fn set_theme(cfg: WallCfg, name: String, path: String, tx: Tx<Msg>) {
     std::thread::spawn(move || {
         let _g = APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let st = Command::new(expand(&cfg.command)).arg("-t").arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-        match st {
-            Ok(s) if s.success() => tx.send(Msg::WallTheme(name)),
-            Ok(s) => notify_error(&format!("{} -t skončil s kódom {:?}", cfg.command, s.code())),
-            Err(e) => notify_error(&format!("{} sa nepodarilo spustiť: {e}", cfg.command)),
+        if !cfg.has_themes() {
+            return notify_error("v sekcii [wallpaper] nie je nastavený `theme_command`");
+        }
+        match run_template(&cfg.theme_command, &path, &name) {
+            Ok(()) => {
+                write_applied_theme(&cfg, &name);
+                tx.send(Msg::WallTheme(name));
+            }
+            Err(e) => notify_error(&e),
         }
     });
 }
@@ -330,7 +400,8 @@ mod tests {
         assert_eq!(c.button_max_width, Some(120.0));
         let d = WallCfg::from_table(&Table::new());
         assert!(d.buttons.is_empty() && d.button_max_width.is_none());
-        assert_eq!(d.themes_dir, "~/.config/matugen/themes");
+        assert_eq!(d.themes_dir, "");
+        assert!(!d.has_themes());
         assert!(d.hover_ring && d.current_ring);
         let r = WallCfg::from_table(&toml::parse("hover_ring=false\ncurrent_ring=false\n").unwrap());
         assert!(!r.hover_ring && !r.current_ring);
@@ -352,11 +423,25 @@ mod tests {
     fn config_defaults() {
         let c = WallCfg::from_table(&Table::new());
         assert_eq!((c.columns, c.rows), (4, 4));
-        assert_eq!(c.cache_dir, "~/.cache/wallpaper-chooser");
+        assert_eq!(c.cache_dir, "~/.cache/dynamic-island/wallpaper");
+        assert!(c.wallpaper_command.is_empty() && c.background_command.is_empty() && c.theme_command.is_empty());
         assert_eq!(c.thumb_size(), (160.0, 90.0));
-        let t = toml::parse("columns=6\nthumb_width=200\ncommand=\"x\"\n").unwrap();
+        let t = toml::parse("columns=6\nthumb_width=200\nwallpaper_command=\"x {path}\"\ntheme_command=\"y\"\n").unwrap();
         let c = WallCfg::from_table(&t);
-        assert_eq!((c.columns, c.thumb_size().1, c.command.as_str()), (6, 113.0, "x"));
+        assert_eq!((c.columns, c.thumb_size().1, c.wallpaper_command.as_str()), (6, 113.0, "x {path}"));
+        assert!(c.has_themes());
+    }
+
+    #[test]
+    fn templates() {
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+        assert_eq!(fill_template("x {path} {name} {path}", "/a b/c", "T"), "x '/a b/c' 'T' '/a b/c'");
+        // skutočné spustenie cez sh: medzery a apostrofy v ceste, návratový kód, stderr
+        assert!(run_template("test {path} = \"$WALLPAPER_PATH\"", "/x y/it's", "").is_ok());
+        assert!(run_template("test {name} = T", "", "T").is_ok());
+        let e = run_template("echo chyba >&2; exit 3", "", "").unwrap_err();
+        assert!(e.contains("kódom 3") && e.contains("chyba"), "{e}");
     }
 
     #[test]

@@ -180,7 +180,7 @@ procesy (`track`) aj `pactl subscribe`. Zmena farebného súboru (`colors_file`)
 | `~/.cache/dynamic-island/media-art/` | obaly albumov prekonvertované na PNG (názov = hash cesty a času); súbory staršie ako 90 dní sa pri štarte mažú |
 | `~/.cache/dynamic-island/notif-icons/` | PNG ikony vyrobené z `image-data` (názov = hash obrázka); súbory staršie ako 90 dní sa pri štarte mažú |
 | `$XDG_RUNTIME_DIR/dynamic-island/hud` | rúra pre `--hud`/`--brightness` → HUD (záloha `/tmp`) |
-| `~/.cache/wallpaper-chooser/` | stav tapiet (`current`, `applied-theme`) a náhľady `thumbs/` |
+| `~/.cache/dynamic-island/wallpaper/` | stav tapiet (`current`, `applied-theme`) a náhľady `thumbs/` |
 | `~/.idle_inhibit` | súbor-príznak inhibítora nečinnosti (len sa sleduje jeho existencia) |
 | `$XDG_RUNTIME_DIR/dynamic-island-rec` | stav nahrávania pre modul `recorder` (píše ho panel `capture`; interný, nenastavuje sa) |
 
@@ -364,7 +364,7 @@ Spúšťajú sa podľa **názvu** (cez `PATH`), v konfigurácii sa **nedajú** z
 | `lumix` | **config** (`[brightness] get`/`set`) | jas | nahraditeľné v configu |
 | `cliphist`, `wl-copy` | **config** (`[clipboard] list_command`/`copy_command`) | schránka | nahraditeľné v configu |
 | `nm-connection-editor` | **config** (`[wifi] editor_command`) | tlačidlo správcu pripojení | nahraditeľné |
-| skript tapiet | **config** (`[wallpaper] command`) | nastavenie tapety, pozri [5.6](#56-osobné-skripty-a-konvencie) | nahraditeľné, ale rozhranie je pevné |
+| príkazy tapiet | **config** (`[wallpaper] *_command`) | nastavenie tapety a tém, pozri [5.6](#56-osobné-skripty-a-konvencie) | ľubovoľný nástroj |
 
 ### 5.4 D-Bus služby
 
@@ -396,25 +396,29 @@ služby (nie na Debian).
 
 ### 5.6 Osobné skripty a konvencie
 
-- **Tapety a témy** (`[wallpaper] command`, predvolene `~/.config/wayfire/scripts/wallpaper`, Python skript nad `awww` +
-  `matugen`). Ostrovček sám tapetu ani farby nenastavuje, iba volá skript; **rozhranie je pevné v `wallpaper.rs`**:
+- **Tapety a témy** (`[wallpaper] wallpaper_command`, `background_command`, `theme_command`). Ostrovček sám tapetu ani
+  farby nenastavuje, iba spúšťa tvoje príkazy cez `sh -c` (preto fungujú `&&`, rúry aj vlastné skripty). Do príkazu sa
+  dosadí `{path}` (cesta k obrázku, resp. k súboru témy) a `{name}` (názov témy); obe sú už ošetrené pre shell
+  (v jednoduchých úvodzovkách), takže medzery v názvoch súborov nevadia. Rovnaké hodnoty sú aj v premenných
+  prostredia `WALLPAPER_PATH` a `WALLPAPER_THEME`. Predvolene sú všetky tri **prázdne** (nič sa nenastaví).
 
-  | Volanie | Kedy | Čo skript robí |
+  | Kľúč | Kedy sa spustí | Typický obsah |
   |---|---|---|
-  | `command -v CESTA` | klik na náhľad (režim „wallpaper“) | tapeta cez `awww` + farby z obrázka cez `matugen image CESTA --prefer darkness`; zmaže `applied-theme` |
-  | `command -w CESTA` | klik na náhľad, keď je vybraná téma | iba tapeta, farby sa nemenia |
-  | `command -t CESTA.json` | výber témy v rozbaľovacej ponuke | `matugen json CESTA.json` (iba farby), zapíše názov súboru bez `.json` do `applied-theme`; **argument je cesta k súboru, nie názov** |
+  | `wallpaper_command` | klik na náhľad v režime „wallpaper“ | nastavenie tapety + farby z obrázka, napr. `awww img {path} && matugen image {path} --prefer darkness` |
+  | `background_command` | klik na náhľad, keď je vybraná téma | iba tapeta, farby sa nemenia, napr. `awww img {path}` |
+  | `theme_command` | výber témy v rozbaľovacej ponuke | iba farby, napr. `matugen json {path}`; **prázdny = ponuka tém sa nezobrazí** |
 
-  Návratový kód 0 = úspech; až vtedy ostrovček zapíše `cache_dir/current` (pri `-v`/`-w`) resp. zapamätá tému (`-t`).
-  Skript sám používa `-r` (náhodná; viazané napr. na `on_click_middle` modulu) a `-p` (obnova po štarte, v autoštarte
-  Wayfire); tie ostrovček nevolá. Skript zapisuje `current` iba pri `-r`/`-p`, ostrovček pri `-v`/`-w`.
-  Stav v `cache_dir`: `current` (cesta k obrázku), `applied-theme` (názov témy; chýba = režim „wallpaper“, farby podľa
-  obrázka). Ostrovček súbor `applied-theme` maže pri návrate do režimu „wallpaper“.
-  Súbežnosť: ostrovček serializuje volania vlastným zámkom, skript `flock`-om (`$XDG_RUNTIME_DIR/wallpaper-cli.lock`).
-  **Väzba na farby:** ostrovček farby len číta z `colors_file`; ten musí generovať **šablóna v konfigurácii matugenu**
-  (`~/.config/matugen/config.toml`, výstup tej istej cesty ako `colors_file`). Pri zmene cesty/názvu `colors_file`
-  uprav aj šablónu matugenu, inak sa farby po zmene témy/tapety neprejavia. Témy (`*.json`) sa hľadajú v `themes_directory`.
-  Závislosti skriptu (nie ostrovčeka): `python3`, `awww`/`awww-daemon`, `matugen`, voliteľne `notify-send`.
+  Úspech = návratový kód 0; až vtedy ostrovček zapíše `cache_dir/current` (pri tapete) resp. `cache_dir/applied-theme`
+  (pri téme). Pri chybe (iný kód, príkaz sa nedá spustiť, kľúč nie je nastavený) pošle notifikáciu cez `notify-send`
+  (ak existuje) a chybu vypíše na stderr. Pri návrate do režimu „wallpaper“ ostrovček `applied-theme` zmaže.
+  Skript môže `current` a `applied-theme` čítať (napr. pri obnove po štarte), ale zapisovať ich nemusí.
+  Súbežné zmeny ostrovček serializuje vlastným zámkom.
+  **Väzba na farby:** ostrovček farby len číta z `colors_file`; ten musí generovať nástroj, ktorý voláš v príkazoch
+  (pri matugene šablóna v `~/.config/matugen/config.toml` s výstupom na tú istú cestu). Súbory tém (`*.json`) sa hľadajú
+  v `themes_directory`.
+  Príklad pôvodného skriptu (`~/.config/wayfire/scripts/wallpaper`, Python nad `awww` a `matugen`) sa dá použiť tak,
+  že `wallpaper_command = "~/.config/wayfire/scripts/wallpaper -v {path}"`, `background_command = "… -w {path}"`
+  a `theme_command = "… -t {path}"`.
 - **Farby** (`[island] colors_file`): CSS s riadkami `@define-color meno #hex;` (formát matugen šablóny pre GTK).
   Vzorový config používa `~/.config/dynamic-island/colors.css`; **predvolená hodnota v kóde je stále
   `~/.config/waybar/waybar-colors.css`** (historická, zmeň v `config.rs`, ak ju nechceš).
@@ -814,21 +818,23 @@ schránky (`wl-copy`).
 
 | Kľúč | Predvolené | Popis |
 |---|---|---|
-| `directory` | `~/.config/wayfire/media/wallpaper` | adresár s obrázkami |
+| `directory` | `~/Pictures/Wallpapers` | adresár s obrázkami |
 | `columns` | `4` (1–12) | stĺpce mriežky |
 | `rows` | `4` (1–20) | viditeľné riadky (viac = skrolovanie) |
 | `thumb_width` | `160` (60–600) | šírka náhľadu; výška 9/16 |
 | `hover_ring` | `true` | rámik okolo náhľadu pod kurzorom (`false` = bez rámika) |
 | `current_ring` | `true` | rámik okolo náhľadu aktuálne nastavenej tapety |
-| `command` | `~/.config/wayfire/scripts/wallpaper` | skript; volá sa `-v CESTA` (tapeta + farby), `-w CESTA` (len tapeta), `-t CESTA.json` (téma), pozri 5.6 |
-| `cache_dir` | `~/.cache/wallpaper-chooser` | `current`, `applied-theme`, `thumbs/` |
-| `themes_directory` | `~/.config/matugen/themes` | `*.json` témy (`command -t CESTA.json`) |
+| `wallpaper_command` | *(prázdne)* | príkaz pre režim „wallpaper“ (tapeta + farby z obrázka); `{path}` = obrázok, pozri 5.6 |
+| `background_command` | *(prázdne)* | príkaz pre vybranú tému (len tapeta); `{path}` = obrázok |
+| `theme_command` | *(prázdne)* | príkaz pre výber témy; `{path}` = súbor témy, `{name}` = názov; prázdny = ponuka tém sa nezobrazí |
+| `cache_dir` | `~/.cache/dynamic-island/wallpaper` | `current`, `applied-theme`, `thumbs/` |
+| `themes_directory` | *(prázdne)* | adresár so `*.json` témami pre `theme_command` |
 | `theme_width` | `170` (80–600) | šírka rozbaľovacej ponuky tém |
 | `buttonN_label` / `buttonN_command` (N = 1–16) | — | tlačidlá hlavičky (bez `label` sa nezobrazí) |
 | `button_max_width` | `0` (vypnuté; 40–1000) | najväčšia šírka tlačidla |
 
 Náhľady vyrába ImageMagick vo veľkosti `thumb_width` × 9/16 so zaoblenými rohmi; pri prvom otvorení sa dorábajú na
-pozadí. Klik na náhľad spustí `command -v CESTA`, po úspechu zapíše `cache_dir/current` a panel zavrie.
+pozadí. Klik na náhľad spustí `wallpaper_command` (pri vybranej téme `background_command`), po úspechu zapíše `cache_dir/current` a panel zavrie.
 
 ### 6.16 `[clipboard]`
 

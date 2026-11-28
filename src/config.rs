@@ -1036,6 +1036,10 @@ mod tests {
         let t = toml::parse("[wallpaper]\ncolumns=5\nrows=2\ndirectory=\"/x\"\n").unwrap();
         let c = Config::from_table(&t, PathBuf::new());
         assert_eq!((c.wall.columns, c.wall.rows, c.wall.dir.as_str()), (5, 2, "/x"));
+        assert!(!c.wall.has_themes());
+        let t = toml::parse("[wallpaper]\nwallpaper_command=\"a {path}\"\ntheme_command=\"b {path}\"\n").unwrap();
+        let c = Config::from_table(&t, PathBuf::new());
+        assert_eq!((c.wall.wallpaper_command.as_str(), c.wall.has_themes()), ("a {path}", true));
     }
 
     #[test]

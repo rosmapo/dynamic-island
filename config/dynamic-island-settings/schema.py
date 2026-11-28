@@ -67,7 +67,8 @@ LABELS = {
     ('clipboard', 'copy_command'): 'Príkaz na skopírovanie', ('clipboard', 'search'): 'Pole hľadania v okne --clip',
     ('clipboard', 'window_radius'): 'Zaoblenie okna --clip',
     ('trash', 'confirm_empty'): 'Potvrdzovať vysypanie', ('trash', 'show_location'): 'Zobraziť pôvodné umiestnenie', ('trash', 'show_date'): 'Zobraziť dátum vymazania',
-    ('wallpaper', 'directory'): 'Adresár s obrázkami', ('wallpaper', 'thumb_width'): 'Šírka náhľadu', ('wallpaper', 'command'): 'Skript na nastavenie tapety',
+    ('wallpaper', 'directory'): 'Adresár s obrázkami', ('wallpaper', 'thumb_width'): 'Šírka náhľadu', ('wallpaper', 'wallpaper_command'): 'Príkaz: tapeta + farby z obrázka ({path})',
+    ('wallpaper', 'background_command'): 'Príkaz: len tapeta pri vybranej téme ({path})', ('wallpaper', 'theme_command'): 'Príkaz: výber témy ({path}, {name})',
     ('wallpaper', 'cache_dir'): 'Adresár cache', ('wallpaper', 'themes_directory'): 'Adresár tém (*.json)', ('wallpaper', 'theme_width'): 'Šírka ponuky tém',
     ('wallpaper', 'hover_ring'): 'Rámik pod kurzorom', ('wallpaper', 'current_ring'): 'Rámik aktuálnej tapety',
     ('wallpaper', 'button_max_width'): 'Najväčšia šírka tlačidla (0 = bez limitu)',
@@ -109,7 +110,7 @@ CHOICES = {
 }
 
 TYPE_OVERRIDE = {('island', 'colors_file'): 'path', ('wallpaper', 'directory'): 'path', ('wallpaper', 'cache_dir'): 'path',
-                 ('wallpaper', 'themes_directory'): 'path', ('wallpaper', 'command'): 'command', ('capture', 'dir'): 'path',
+                 ('wallpaper', 'themes_directory'): 'path', ('wallpaper', 'wallpaper_command'): 'command', ('wallpaper', 'background_command'): 'command', ('wallpaper', 'theme_command'): 'command', ('capture', 'dir'): 'path',
                  ('capture', 'video_dir'): 'path', ('notifications', 'history_file'): 'path',
                  ('inhibitor', 'file'): 'path', ('clipboard', 'list_command'): 'command', ('clipboard', 'copy_command'): 'command',
                  ('monitor', 'night_switcher'): 'command', ('monitor', 'night_state'): 'command',

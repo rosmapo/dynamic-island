@@ -5926,7 +5926,9 @@ impl Ui {
         let hcy = pill.y + pad + head * 0.5;
         let bh = (px * 1.9).min(head);
         let rows = self.wall_rows_shown();
-        let (rx, rw, bxs) = crate::wallpaper::header_layout(x0, w_in, self.cfg.wall.theme_width * s, self.cfg.wall.buttons.len(), self.cfg.wall.button_max_width.map(|w| w * s), gap);
+        // bez `theme_command` sa ponuka tém nezobrazuje (šírka 0, žiadna oblasť na klik)
+        let has_themes = self.cfg.wall.has_themes();
+        let (rx, rw, bxs) = crate::wallpaper::header_layout(x0, w_in, if has_themes { self.cfg.wall.theme_width * s } else { 0.0 }, self.cfg.wall.buttons.len(), self.cfg.wall.button_max_width.map(|w| w * s), gap);
         for (i, (bx, bw)) in bxs.iter().enumerate() {
             let r = Rect::new(*bx, hcy - bh * 0.5, *bw, bh);
             self.hits.push((r, Hit::WallButton(i)));
@@ -5936,23 +5938,25 @@ impl Ui {
             let lw = text.measure(&label, px);
             text.layout_to(&mut frame.content, &label, px, r.x + (r.w - lw) * 0.5, base(hcy), fade(if hov { t.menu_selected_text } else { t.fg }, pa));
         }
-        let rr = Rect::new(rx, hcy - bh * 0.5, rw, bh);
-        self.hits.push((rr, Hit::WallRollout));
-        let rhov = self.hover == Some(Hit::WallRollout);
-        let rbg = if rhov || self.wall_menu { fade(t.accent, 0.25 * pa) } else { fade(t.fg, 0.12 * pa) };
-        frame.content.push(Item::Rect { r: rr, radius: bh * 0.5, soft: 0.8, color: rbg });
-        let chev = if self.wall_menu { "\u{f0143}" } else { "\u{f0140}" };
-        let cw = text.measure(chev, px);
-        text.layout_to(&mut frame.content, chev, px, rr.x + rr.w - inset - cw, base(hcy), fade(t.fg, pa));
-        let cur = if self.wall_theme.is_empty() { "wallpaper" } else { self.wall_theme.as_str() };
-        let cur = Self::ellipsize(text, cur, px, rw - 3.0 * inset - cw);
-        text.layout_to(&mut frame.content, &cur, px, rr.x + inset, base(hcy), fade(t.fg, pa));
+        if has_themes {
+            let rr = Rect::new(rx, hcy - bh * 0.5, rw, bh);
+            self.hits.push((rr, Hit::WallRollout));
+            let rhov = self.hover == Some(Hit::WallRollout);
+            let rbg = if rhov || self.wall_menu { fade(t.accent, 0.25 * pa) } else { fade(t.fg, 0.12 * pa) };
+            frame.content.push(Item::Rect { r: rr, radius: bh * 0.5, soft: 0.8, color: rbg });
+            let chev = if self.wall_menu { "\u{f0143}" } else { "\u{f0140}" };
+            let cw = text.measure(chev, px);
+            text.layout_to(&mut frame.content, chev, px, rr.x + rr.w - inset - cw, base(hcy), fade(t.fg, pa));
+            let cur = if self.wall_theme.is_empty() { "wallpaper" } else { self.wall_theme.as_str() };
+            let cur = Self::ellipsize(text, cur, px, rw - 3.0 * inset - cw);
+            text.layout_to(&mut frame.content, &cur, px, rr.x + inset, base(hcy), fade(t.fg, pa));
+        }
 
         // ---- oblasť pod hlavičkou: zoznam tém (rozbalený rollout) alebo mriežka náhľadov
         let top = pill.y + pad + head + gap;
         let area_h = rows as f32 * th + (rows - 1) as f32 * gap;
 
-        if self.wall_menu {
+        if self.wall_menu && has_themes {
             let row_h = px * 1.9;
             let vis = ((area_h / row_h).floor() as usize).max(1);
             let total = self.wall_themes.len() + 1; // + pseudotéma „wallpaper“

@@ -263,7 +263,10 @@ directory = "~/.config/wayfire/media/wallpaper"
 columns = 5
 rows = 4
 thumb_width = 160
-command = "~/.config/wayfire/scripts/wallpaper"
+# príkazy sa spúšťajú cez `sh -c`; {path} = obrázok (alebo súbor témy), {name} = názov témy
+wallpaper_command = "~/.config/wayfire/scripts/wallpaper -v {path}"   # režim „wallpaper“: tapeta + farby z obrázka
+background_command = "~/.config/wayfire/scripts/wallpaper -w {path}"  # vybraná téma: len tapeta
+theme_command = "~/.config/wayfire/scripts/wallpaper -t {path}"       # výber témy; prázdne = bez ponuky tém
 cache_dir = "~/.cache/wallpaper-chooser"
 themes_directory = "~/.config/matugen/themes"
 theme_width = 230
